@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CodeHealth.Analyzer/CodeHealth.Analyzer.csproj" />
+    <Project Path="src/CodeHealth.Cli/CodeHealth.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CodeHealth.Analyzer.Tests/CodeHealth.Analyzer.Tests.csproj" />
+    <Project Path="tests/CodeHealth.Cli.Tests/CodeHealth.Cli.Tests.csproj" />
+  </Folder>
+</Solution>
