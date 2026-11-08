@@ -1,0 +1,142 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Shouldly;
+
+namespace CodeHealth.Cli.IntegrationTests;
+
+public sealed class CliProcessTests
+{
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("--version")]
+    public async Task Informational_commands_succeed_without_input(string option)
+    {
+        var result = await Run([option]);
+        result.ExitCode.ShouldBe(0);
+        result.Output.ShouldNotBeEmpty();
+        result.Error.ShouldBeEmpty();
+        result.Output.ShouldNotContain("\u001b");
+    }
+
+    [Fact]
+    public async Task Analyze_help_describes_both_input_modes()
+    {
+        var result = await Run(["analyze", "--help"]);
+        result.ExitCode.ShouldBe(0);
+        result.Output.ShouldContain("--files-from");
+        result.Output.ShouldContain("--format");
+    }
+
+    [Theory]
+    [InlineData("unknown", "--format", "json")]
+    [InlineData("analyze", "--unknown", "--format", "json")]
+    [InlineData("analyze", "--files-from", "--format=json")]
+    public async Task Parser_errors_follow_json_contract(params string[] arguments)
+    {
+        var result = await Run(arguments);
+        AssertError(result, 2, "arguments.invalid");
+    }
+
+    [Theory]
+    [InlineData("invalid")]
+    [InlineData("42")]
+    public async Task Invalid_output_format_is_usage_error_not_internal_failure(string format)
+    {
+        var result = await Run(["analyze", "--format", format]);
+        result.ExitCode.ShouldBe(2);
+        result.Error.ShouldContain("arguments.invalid");
+        result.Output.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Piped_content_reaches_the_explicit_not_implemented_outcome() =>
+        AssertError(await Run(["analyze", "--format", "json"], "public class Example {}"), 1, "analysis.not_implemented");
+
+    [Fact]
+    public async Task Empty_pipe_returns_input_error() =>
+        AssertError(await Run(["analyze", "--format=json"]), 2, "input.empty");
+
+    [Fact]
+    public async Task Missing_file_has_actionable_json_error() =>
+        AssertError(await Run(["analyze", "does-not-exist.cs", "--format", "json"]), 3, "input.file_not_found");
+
+    [Fact]
+    public async Task Explicit_files_and_manifest_modes_are_supported()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"codehealth-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var first = Path.Combine(directory, "file with spaces.cs");
+            var second = Path.Combine(directory, "other.cs");
+            await File.WriteAllTextAsync(first, "class First {}");
+            await File.WriteAllTextAsync(second, "class Second {}");
+            var manifest = Path.Combine(directory, "manifest.txt");
+            await File.WriteAllLinesAsync(manifest, [first, second]);
+
+            AssertError(await Run(["analyze", first, second, "--format", "json"], "ignored pipe"), 1, "analysis.not_implemented");
+            AssertError(await Run(["analyze", "--files-from", "-", "--format", "json"], $"{first}\n{second}\n"), 1, "analysis.not_implemented");
+            AssertError(await Run(["analyze", "--files-from", manifest, "--format", "json"]), 1, "analysis.not_implemented");
+            AssertError(await Run(["analyze", first, "--files-from", manifest, "--format", "json"]), 2, "input.conflict");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task No_color_human_errors_are_on_stderr()
+    {
+        var result = await Run(["analyze", "missing.cs"]);
+        result.Output.ShouldBeEmpty();
+        result.Error.ShouldContain("Hint:");
+        result.Error.ShouldNotContain("\u001b");
+    }
+
+    private static void AssertError(ProcessResult result, int exitCode, string code)
+    {
+        result.ExitCode.ShouldBe(exitCode, result.Error);
+        result.Output.ShouldBeEmpty();
+        result.Error.ShouldNotContain("\u001b");
+        using var document = JsonDocument.Parse(result.Error);
+        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
+        document.RootElement.GetProperty("errors")[0].GetProperty("code").GetString().ShouldBe(code);
+    }
+
+    private static async Task<ProcessResult> Run(string[] arguments, string input = "")
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "cli", "codehealth.dll"));
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment["NO_COLOR"] = "1";
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Failed to start CLI.");
+        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await process.StandardInput.WriteAsync(input.AsMemory(), timeout.Token);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(timeout.Token);
+            return new ProcessResult(process.ExitCode, await stdout, await stderr);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
+    }
+
+    private sealed record ProcessResult(int ExitCode, string Output, string Error);
+}

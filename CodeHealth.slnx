@@ -5,6 +5,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CodeHealth.Analyzer.Tests/CodeHealth.Analyzer.Tests.csproj" />
+    <Project Path="tests/CodeHealth.ArchitectureTests/CodeHealth.ArchitectureTests.csproj" />
+    <Project Path="tests/CodeHealth.Cli.IntegrationTests/CodeHealth.Cli.IntegrationTests.csproj" />
     <Project Path="tests/CodeHealth.Cli.Tests/CodeHealth.Cli.Tests.csproj" />
   </Folder>
 </Solution>
