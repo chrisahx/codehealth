@@ -143,6 +143,47 @@ public sealed class CliProcessTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Complexity_warnings_from_stdin_or_files_remain_successful_results(bool useFile)
+    {
+        const string source = "class C { void M() { if(a) F(); if(b) G(); if(c) H(); if(d) I(); if(e) J(); } }";
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, source);
+            var args = new List<string> { "analyze", "--language", "csharp", "--format", "json" };
+            if (useFile)
+                args.Add(path);
+            var result = await Run(args.ToArray(), useFile ? "ignored stdin" : source);
+            AssertAnalysis(result, 1);
+            using var document = JsonDocument.Parse(result.Output);
+            var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
+            analysis.GetProperty("metricAvailability").GetProperty("status").GetString().ShouldBe("supported");
+            var function = analysis.GetProperty("functions")[0];
+            function.GetProperty("metrics").GetProperty("cyclomaticComplexity").GetInt32().ShouldBe(6);
+            function.GetProperty("findings")[0].GetProperty("ruleCode").GetString().ShouldBe("complexity.cyclomatic");
+            function.GetProperty("findings")[0].GetProperty("suggestions").GetArrayLength().ShouldBeGreaterThan(0);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Unsupported_complexity_preserves_syntax_inspection()
+    {
+        var result = await Run(["analyze", "--language", "python", "--format", "json"], "def f(): return 1");
+        AssertAnalysis(result, 1);
+        using var document = JsonDocument.Parse(result.Output);
+        var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
+        analysis.GetProperty("metricAvailability").GetProperty("status").GetString().ShouldBe("unsupported");
+        analysis.GetProperty("functions").GetArrayLength().ShouldBe(0);
+        analysis.GetProperty("syntaxTree").GetString()!.ShouldContain("function_definition");
+    }
+
     private static void AssertAnalysis(ProcessResult result, int count)
     {
         result.ExitCode.ShouldBe(0, result.Error);

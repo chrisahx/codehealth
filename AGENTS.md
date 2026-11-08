@@ -14,7 +14,10 @@ CodeHealth.slnx                         Solution containing two production and f
 Directory.Build.props                   Shared compiler/build settings
 Directory.Packages.props                Central NuGet package versions
 src/
-  CodeHealth.Analyzer/                  Reusable Tree-sitter syntax analysis and DI registration; netstandard2.0
+  CodeHealth.Analyzer/                  Reusable Tree-sitter syntax/metrics and DI; netstandard2.0
+    Languages/CSharp/                  Function discovery, complexity rules and syntax-based patterns
+    Metrics/CyclomaticComplexity/      Shared aggregation and threshold guidance
+    Models/                            Managed functions, evidence, findings and shared suggestions
   CodeHealth.Cli/                       net10.0 executable; assembly/executable name: codehealth
     Program.cs                          Process entry point and Ctrl+C wiring
     Commands/Analyze/                   AnalyzeCommand and AnalyzeSettings
@@ -113,7 +116,8 @@ Keep these boundaries:
 - Error JSON uses `schemaVersion: 1` and an `errors` array with `code`, `message`, and optional `target`/`hint`. Schema version and error codes are machine contracts; absent optional fields are omitted.
 - No banners, prompts, or animations. Redirected output must not contain generated ANSI styling; honor `NO_COLOR` on terminals too.
 - Escape externally supplied text before Spectre markup rendering.
-- Analysis results contain syntax trees and Tree-sitter ERROR/missing nodes; findings are not execution errors or compiler diagnostics. JSON uses `schemaVersion: 1` and a `results` array. Positions are zero-based rows/UTF-16 columns with exclusive ends.
+- Analysis results contain syntax trees, Tree-sitter ERROR/missing nodes, metric availability and functions. C# cyclomatic complexity uses `csharp-syntax-v1` (see `docs/cyclomatic-complexity.md`), default target 5, and metric-specific refactoring suggestions. Other syntax languages report unsupported; damaged C# regions report incomplete, never zero.
+- Findings (including complexity warnings) are successful results on stdout, not execution errors or compiler diagnostics. JSON uses `schemaVersion: 1` and a `results` array; additive fields are permitted and consumers must ignore unknown fields. Positions are zero-based rows/UTF-16 columns with exclusive ends.
 - Exit codes: **0** success/help/version (including syntax findings); **1** execution failure; **2** invalid arguments/input; **3** input access failure; **130** cancellation.
 
 New value-taking options may require changes in both `CliArguments` and `OutputFormatDetection` so parser errors still honor JSON output. Spectre remains the syntax validator; bootstrap detection is only best-effort.
@@ -122,6 +126,7 @@ New value-taking options may require changes in both `CliArguments` and `OutputF
 
 - For a new command, add `Commands/<Feature>/<Feature>Command.cs` and `<Feature>Settings.cs`; inherit settings from `CliSettings`, normally use `AsyncCommand<TSettings>`, and register the command/services in `Infrastructure/CliApplication.cs`.
 - Validate `HasValidFormat` before reading input or doing work.
+- Keep grammar knowledge in `Languages/<Language>`, shared metric aggregation/guidance in `Metrics/<Metric>`, and managed reusable findings/suggestions in `Models`. Document and test counting-policy changes, nested boundaries, and incomplete recovery. Do not make semantic safety claims from syntax evidence.
 - Put parser/rule/scoring behavior and its tests in the analyzer projects. Keep CLI tests focused on orchestration and presentation. Register analysis via `AddCodeHealthAnalyzer()`; keep `ICodeAnalyzer` usable without DI. Native parsing cannot be interrupted by the current binding; check cancellation before/after parsing and during traversal. Test standalone publishing after native-loading changes.
 - Use xUnit and Shouldly. Use NSubstitute at boundaries, seeded Bogus only when varied data helps, and Spectre.Console.Testing for rendering where appropriate.
 - Cover changed behavior with unit tests; add process tests for public syntax, stdin behavior, stream separation, JSON schemas, and exit codes.

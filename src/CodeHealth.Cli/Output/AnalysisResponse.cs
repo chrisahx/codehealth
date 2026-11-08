@@ -18,6 +18,20 @@ public sealed record AnalysisResponse(IReadOnlyList<SourceAnalysis> Results)
             text.AppendLine(result.Analysis.SyntaxTree);
             foreach (var diagnostic in result.Analysis.Diagnostics)
                 text.AppendLine($"  {(diagnostic.IsMissing ? "MISSING" : "ERROR")} {diagnostic.NodeType} at {diagnostic.Start.Row}:{diagnostic.Start.Column}-{diagnostic.End.Row}:{diagnostic.End.Column} (zero-based UTF-16)");
+            var availability = result.Analysis.MetricAvailability;
+            text.AppendLine($"Cyclomatic complexity: {availability.Status}. {availability.Explanation}".TrimEnd());
+            foreach (var function in result.Analysis.Functions)
+            {
+                var measurement = function.Metrics.TryGetValue("cyclomaticComplexity", out var value)
+                    ? $"cyclomatic complexity {value}" : $"incomplete: {function.Explanation}";
+                text.AppendLine($"  {function.Name} ({function.Kind}) at {function.Start.Row}:{function.Start.Column}-{function.End.Row}:{function.End.Column} (zero-based UTF-16): {measurement}");
+                foreach (var finding in function.Findings)
+                {
+                    text.AppendLine($"    {finding.Severity} {finding.RuleCode}: {finding.Message}");
+                    foreach (var suggestion in finding.Suggestions)
+                        text.AppendLine($"      {suggestion.Code}: {suggestion.Message}");
+                }
+            }
         }
         return text.ToString().TrimEnd();
     }

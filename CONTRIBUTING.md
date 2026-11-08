@@ -30,6 +30,31 @@ Analysis belongs in `CodeHealth.Analyzer`, not commands. Preserve the analyzer's
 
 Files are read through `IInputFileSystem` after resolution. Handle access failures again at read time (files can disappear between checks); render no partial success document. Keep text rendering in Output, and serialize all source results as one versioned JSON response.
 
+## Metrics and language rules
+
+C# function discovery, node counting rules, and conservative refactoring patterns
+live in `CodeHealth.Analyzer/Languages/CSharp`. Shared aggregation and threshold
+guidance live in `Metrics/CyclomaticComplexity`; managed reusable finding and
+suggestion contracts live in `Models`. Do not put grammar node names in renderers
+or shared calculators, and do not add a speculative plugin framework.
+
+The [named counting policy](docs/cyclomatic-complexity.md) is the measurement
+contract. Extend tests under analyzer `Languages/CSharp` and `Metrics` for every
+rule, including ambiguous constructs and syntax recovery. When adding a second
+metric language, implement its rules, register its capability at the analyzer
+boundary, and validate the minimal shared abstractions against it. Other syntax
+languages must report unsupported, never zero. Keep decisions in nested
+functions separate, propagate cancellation during discovery/traversal, and
+finish managed snapshots before disposing native resources.
+
+Generate metric-specific suggestions from tested evidence. Reuse
+`RefactoringSuggestion`, not a central generator mixing metrics. Numeric finding
+fields are optional. Conservative fallback guidance is preferable to claims
+requiring unavailable semantic information. Add CLI unit/process tests for
+additive schema fields, availability, stdout/stderr separation and successful
+warning exits. JSON schema version 1 allows additive fields; existing field
+meaning/type changes require versioning.
+
 ## Error and terminal boundaries
 
 - Expected failures use `ErrorOr<T>` and cataloged errors. Add stable codes, actionable messages, and hints/targets where useful.
@@ -46,7 +71,7 @@ Files are read through `IInputFileSystem` after resolution. Handle access failur
 | `CodeHealth.Cli.Tests` | Resolver, rendering, error mapping, bootstrap, command execution and DI utilities |
 | `CodeHealth.Cli.IntegrationTests` | Real CLI processes, stdin, stdout/stderr, parser errors and exit codes |
 | `CodeHealth.ArchitectureTests` | Assembly dependencies, feature conventions and source guards |
-| `CodeHealth.Analyzer.Tests` | Native grammar loading, parsing, syntax findings/positions, cancellation, reusable API and DI registration |
+| `CodeHealth.Analyzer.Tests` | Native grammars, syntax/positions, C# function discovery and policy counts, guidance, availability, cancellation, reusable API and DI |
 
 Use xUnit, Shouldly assertions, NSubstitute at boundaries, and seeded Bogus data when varied data adds value. Spectre.Console.Testing is available for rendering tests. Do not generate random data where a simple constant makes the test clearer.
 

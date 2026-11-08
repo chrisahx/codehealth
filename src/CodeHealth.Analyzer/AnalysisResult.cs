@@ -2,8 +2,15 @@ namespace CodeHealth.Analyzer;
 
 /// <summary>A managed snapshot, independent of native parser resource lifetimes.</summary>
 public sealed class AnalysisResult(string syntaxTree,
-    bool hasErrors, IReadOnlyList<SyntaxDiagnostic> diagnostics)
+    bool hasErrors, IReadOnlyList<SyntaxDiagnostic> diagnostics,
+    MetricAvailability? metricAvailability, IReadOnlyList<FunctionAnalysis>? functions)
 {
+    public AnalysisResult(string syntaxTree, bool hasErrors, IReadOnlyList<SyntaxDiagnostic> diagnostics)
+        : this(syntaxTree, hasErrors, diagnostics, null, null) { }
+
+    public MetricAvailability MetricAvailability { get; } = metricAvailability
+        ?? new MetricAvailability("unsupported", "Complexity measurement was not supplied by this analyzer.");
+    public IReadOnlyList<FunctionAnalysis> Functions { get; } = functions ?? Array.Empty<FunctionAnalysis>();
     public string SyntaxTree { get; } = syntaxTree;
     public bool HasErrors { get; } = hasErrors;
     public IReadOnlyList<SyntaxDiagnostic> Diagnostics { get; } = diagnostics;

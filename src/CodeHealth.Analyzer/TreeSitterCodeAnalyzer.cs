@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using CodeHealth.Analyzer.Languages.CSharp;
 using TreeSitter;
 
 namespace CodeHealth.Analyzer;
@@ -6,6 +7,19 @@ namespace CodeHealth.Analyzer;
 /// <summary>A stateless analyzer owning a fresh native parser for each invocation.</summary>
 public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
 {
+    private readonly int complexityTarget;
+
+    public TreeSitterCodeAnalyzer() : this(new AnalyzerOptions()) { }
+
+    public TreeSitterCodeAnalyzer(AnalyzerOptions options)
+    {
+        if (options is null)
+            throw new ArgumentNullException(nameof(options));
+        if (options.CyclomaticComplexityTarget < 1)
+            throw new ArgumentOutOfRangeException(nameof(options));
+        complexityTarget = options.CyclomaticComplexityTarget;
+    }
+
     public AnalysisResult Analyze(string content, AnalysisLanguage language,
         CancellationToken cancellationToken = default)
     {
@@ -49,7 +63,16 @@ public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
 
         var expression = root.Expression;
         cancellationToken.ThrowIfCancellationRequested();
-        return new AnalysisResult(expression, root.HasError, diagnostics.AsReadOnly());
+        var availability = language != AnalysisLanguage.CSharp
+            ? new MetricAvailability("unsupported", "Cyclomatic complexity is not implemented for this language.")
+            : root.HasError
+                ? new MetricAvailability("incomplete", "Syntax recovery may hide function boundaries; damaged functions are not measured.")
+                : new MetricAvailability("supported");
+        var functions = language == AnalysisLanguage.CSharp
+            ? CSharpFunctionDiscovery.Analyze(root, complexityTarget, cancellationToken)
+            : Array.Empty<FunctionAnalysis>();
+        cancellationToken.ThrowIfCancellationRequested();
+        return new AnalysisResult(expression, root.HasError, diagnostics.AsReadOnly(), availability, functions);
     }
 
     private static string ResolveGrammarLibrary(string grammarId)

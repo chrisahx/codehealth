@@ -1,6 +1,6 @@
 # CodeHealth
 
-An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. **Health rules, scoring, and semantic analysis are not implemented yet.**
+An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity and recommends refactorings above a default target of **5**. Overall health scores and semantic analysis are not implemented.
 
 ## Requirements and development
 
@@ -60,6 +60,49 @@ Text output includes the source, language, syntax tree S-expression, and syntax 
 
 Cancellation is checked around the synchronous native parse and during traversal; the binding does not support interrupting an in-progress native parse.
 
+### C# cyclomatic complexity
+
+C# executable functions start at 1. Decisions include `if`, loops, `catch`, `?:`,
+`&&`/`||`, switch alternatives and guards, and pattern `and`/`or`. Shared switch
+bodies count once; default-only sections and unguarded discard arms add nothing.
+Nested functions are measured separately. `else`, `try`, `finally`, null
+coalescing and conditional access do not add decisions. This is named policy
+`csharp-syntax-v1`, not compiler-derived control-flow analysis. See the
+[full counting policy and result contract](docs/cyclomatic-complexity.md) for
+examples, naming conventions, and recovery rules.
+
+JSON retains the syntax fields and adds `metricAvailability` and `functions` to
+`analysis`. Availability is `supported`, `unsupported` (other syntax languages),
+or `incomplete` (C# syntax recovery). Damaged functions have empty metrics and an
+explanation, not a misleading zero; unaffected functions are still measured.
+Supported C# with no executable functions has an empty function list.
+
+An illustrative function result (decision evidence omitted here):
+
+```json
+{
+  "name": "Pricing.GetPrice",
+  "kind": "method",
+  "start": { "row": 4, "column": 4 },
+  "end": { "row": 14, "column": 5 },
+  "status": "supported",
+  "metrics": { "cyclomaticComplexity": 3 },
+  "findings": []
+}
+```
+
+Above 5, functions receive a `complexity.cyclomatic` warning with value, target,
+and deterministic suggestions. Simple literal mappings and exact repeated
+conditional bodies can support specific, conditional advice; otherwise guidance
+recommends reviewing meaningful responsibilities and testing affected paths.
+Guard clauses and named predicates can improve readability without reducing
+complexity; replacing an if chain with a switch is not a guaranteed reduction.
+Text output includes function ranges, measurements, warnings and suggestions.
+Findings stay on stdout and return exit **0**, not a threshold failure.
+
+Schema version 1 permits additive fields; consumers must ignore unknown fields.
+Existing fields' types and meanings remain unchanged.
+
 ### Using the analyzer library
 
 `CodeHealth.Analyzer` targets .NET Standard 2.0 and has no CLI or terminal dependencies. Native Tree-sitter runtime assets and grammars are transitive package dependencies; supported platforms are Windows, Linux, and macOS on the architectures provided by `TreeSitter.DotNet` (not a pure-managed or browser implementation).
@@ -76,7 +119,7 @@ ICodeAnalyzer analyzer = new TreeSitterCodeAnalyzer();
 var result = analyzer.Analyze("print('hello')", AnalysisLanguage.Python);
 ```
 
-Registration preserves an existing `ICodeAnalyzer` registration. The default service is stateless and creates/disposes native resources per call; returned models do not retain native handles.
+Registration preserves an existing `ICodeAnalyzer` registration. The default service creates/disposes native resources per call; returned models do not retain native handles. Configure the target through `new TreeSitterCodeAnalyzer(new AnalyzerOptions { CyclomaticComplexityTarget = 5 })` (positive integers only), or register an `AnalyzerOptions` instance with DI. Construction snapshots the target, so the analyzer remains safe for concurrent calls. There is no CLI threshold override yet.
 
 ## Output and exit contract
 
@@ -110,7 +153,7 @@ codehealth analyze src/Foo.cs --language csharp --format json >result.json 2>err
 status=$?
 ```
 
-Scoring and score-threshold exit behavior will be designed when analysis exists.
+Overall scoring and threshold-based failure exit codes are not part of this increment.
 
 ## Standalone publishing
 
