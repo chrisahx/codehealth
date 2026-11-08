@@ -14,7 +14,7 @@ public static class OutputFormatDetection
             var argument = args[index];
             if (argument == "--")
                 break;
-            if (argument == "--files-from" && index + 1 < args.Count
+            if (argument is "--files-from" or "--language" && index + 1 < args.Count
                 && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
             {
                 index++;

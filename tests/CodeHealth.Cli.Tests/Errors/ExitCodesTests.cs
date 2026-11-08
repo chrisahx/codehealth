@@ -18,7 +18,6 @@ public sealed class ExitCodesTests
         yield return [CliErrors.EmptyInput, 2];
         yield return [CliErrors.FileNotFound("file"), 3];
         yield return [CliErrors.ReadFailure("file"), 3];
-        yield return [CliErrors.NotImplemented, 1];
         yield return [CliErrors.Unexpected, 1];
         yield return [CliErrors.Cancelled, 130];
     }

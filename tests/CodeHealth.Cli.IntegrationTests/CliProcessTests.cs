@@ -25,6 +25,7 @@ public sealed class CliProcessTests
         result.ExitCode.ShouldBe(0);
         result.Output.ShouldContain("--files-from");
         result.Output.ShouldContain("--format");
+        result.Output.ShouldContain("--language");
     }
 
     [Theory]
@@ -49,16 +50,39 @@ public sealed class CliProcessTests
     }
 
     [Fact]
-    public async Task Piped_content_reaches_the_explicit_not_implemented_outcome() =>
-        AssertError(await Run(["analyze", "--format", "json"], "public class Example {}"), 1, "analysis.not_implemented");
+    public async Task Piped_content_is_parsed_with_selected_language() =>
+        AssertAnalysis(await Run(["analyze", "--language", "python", "--format", "json"], "print('hello')"), 1);
+
+    [Theory]
+    [InlineData("{", "json")]
+    [InlineData("public class Example {}", "json")]
+    public async Task Syntax_errors_and_mismatched_languages_are_analysis_findings(string content, string language)
+    {
+        var result = await Run(["analyze", "--language", language, "--format", "json"], content);
+        AssertAnalysis(result, 1);
+        using var document = JsonDocument.Parse(result.Output);
+        document.RootElement.GetProperty("results")[0].GetProperty("analysis").GetProperty("hasErrors").GetBoolean().ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unknown")]
+    [InlineData("42")]
+    public async Task Language_is_required_and_must_be_supported(string? language)
+    {
+        var args = new List<string> { "analyze", "--format", "json" };
+        if (language is not null)
+            args.AddRange(["--language", language]);
+        AssertError(await Run(args.ToArray(), "source"), 2, "arguments.invalid");
+    }
 
     [Fact]
     public async Task Empty_pipe_returns_input_error() =>
-        AssertError(await Run(["analyze", "--format=json"]), 2, "input.empty");
+        AssertError(await Run(["analyze", "--language=json", "--format=json"]), 2, "input.empty");
 
     [Fact]
     public async Task Missing_file_has_actionable_json_error() =>
-        AssertError(await Run(["analyze", "does-not-exist.cs", "--format", "json"]), 3, "input.file_not_found");
+        AssertError(await Run(["analyze", "does-not-exist.cs", "--language", "csharp", "--format", "json"]), 3, "input.file_not_found");
 
     [Fact]
     public async Task Explicit_files_and_manifest_modes_are_supported()
@@ -74,10 +98,10 @@ public sealed class CliProcessTests
             var manifest = Path.Combine(directory, "manifest.txt");
             await File.WriteAllLinesAsync(manifest, [first, second]);
 
-            AssertError(await Run(["analyze", first, second, "--format", "json"], "ignored pipe"), 1, "analysis.not_implemented");
-            AssertError(await Run(["analyze", "--files-from", "-", "--format", "json"], $"{first}\n{second}\n"), 1, "analysis.not_implemented");
-            AssertError(await Run(["analyze", "--files-from", manifest, "--format", "json"]), 1, "analysis.not_implemented");
-            AssertError(await Run(["analyze", first, "--files-from", manifest, "--format", "json"]), 2, "input.conflict");
+            AssertAnalysis(await Run(["analyze", first, second, "--language", "csharp", "--format", "json"], "ignored pipe"), 2);
+            AssertAnalysis(await Run(["analyze", "--files-from", "-", "--language", "csharp", "--format", "json"], $"{first}\n{second}\n"), 2);
+            AssertAnalysis(await Run(["analyze", "--files-from", manifest, "--language", "csharp", "--format", "json"]), 2);
+            AssertError(await Run(["analyze", first, "--files-from", manifest, "--language", "csharp", "--format", "json"]), 2, "input.conflict");
         }
         finally
         {
@@ -88,10 +112,48 @@ public sealed class CliProcessTests
     [Fact]
     public async Task No_color_human_errors_are_on_stderr()
     {
-        var result = await Run(["analyze", "missing.cs"]);
+        var result = await Run(["analyze", "missing.cs", "--language", "csharp"]);
         result.Output.ShouldBeEmpty();
         result.Error.ShouldContain("Hint:");
         result.Error.ShouldNotContain("\u001b");
+    }
+
+    [Fact]
+    public async Task Text_results_stay_on_stdout_without_styling()
+    {
+        var result = await Run(["analyze", "--language", "html"], "<div>[red]hello[/]</div>");
+        result.ExitCode.ShouldBe(0, result.Error);
+        result.Error.ShouldBeEmpty();
+        result.Output.ShouldContain("stdin (html)");
+        result.Output.ShouldContain("(document");
+        result.Output.ShouldNotContain("\u001b");
+    }
+
+    [Fact]
+    public async Task Empty_source_file_is_valid()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            AssertAnalysis(await Run(["analyze", path, "--language", "python", "--format", "json"]), 1);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void AssertAnalysis(ProcessResult result, int count)
+    {
+        result.ExitCode.ShouldBe(0, result.Error);
+        result.Error.ShouldBeEmpty();
+        result.Output.ShouldNotContain("\u001b");
+        using var document = JsonDocument.Parse(result.Output);
+        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
+        var results = document.RootElement.GetProperty("results");
+        results.GetArrayLength().ShouldBe(count);
+        foreach (var source in results.EnumerateArray())
+            source.GetProperty("analysis").GetProperty("syntaxTree").GetString().ShouldNotBeNullOrEmpty();
     }
 
     private static void AssertError(ProcessResult result, int exitCode, string code)

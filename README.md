@@ -1,6 +1,6 @@
 # CodeHealth
 
-An agent-friendly code health analyzer CLI foundation. **Analysis and scoring are not implemented yet.** Valid `analyze` input currently returns `analysis.not_implemented` on stderr with exit code 1; it never reports a fabricated result.
+An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. **Health rules, scoring, and semantic analysis are not implemented yet.**
 
 ## Requirements and development
 
@@ -21,15 +21,15 @@ Examples below assume a published `codehealth` executable on your PATH:
 
 ```sh
 # Explicit files; shell expansion is the shell's responsibility.
-codehealth analyze src/Foo.cs src/Bar.cs --format json
+codehealth analyze src/Foo.cs src/Bar.cs --language csharp --format json
 
 # Newline-delimited paths from a manifest, or from another tool.
-codehealth analyze --files-from paths.txt --format json
-rg --files -g '*.cs' | codehealth analyze --files-from - --format json
+codehealth analyze --files-from paths.txt --language csharp --format json
+rg --files -g '*.cs' | codehealth analyze --files-from - --language csharp --format json
 
 # With no explicit file mode, redirected stdin is treated as text content.
-rg 'TODO' src/ | codehealth analyze --format json
-printf 'public class Example {}' | codehealth analyze --format json
+cat example.py | codehealth analyze --language python
+printf 'console.log("hello");' | codehealth analyze --language javascript --format json
 ```
 
 Input precedence:
@@ -42,7 +42,41 @@ Explicit files and `--files-from` cannot be combined. Explicit inputs take prece
 
 Manifest lines preserve spaces, omit newline delimiters, and ignore empty lines. Paths are relative to the current working directory, not the manifest's directory. There is no glob expansion, comment syntax, shell execution, or NUL-delimited format. Use `--` before positional paths beginning with `-`. For an option value beginning with `--`, use the attached form, e.g. `--files-from=--my-manifest`.
 
-Files are checked for readability without buffering all source files. Redirected text is currently buffered in memory; streaming large stdin content is a future enhancement. A manifest also buffers its list of paths.
+Files are checked for readability during resolution, then read and parsed one at a time. Each source is buffered for parsing; results and syntax trees are retained until the complete response is written. Redirected text and manifest path lists are also buffered.
+
+## Language and syntax inspection
+
+`--language <LANGUAGE>` is required, case-insensitive, and applies to every input. Supported values:
+
+```text
+agda bash c cpp csharp css embeddedtemplate go haskell html java javascript
+jsdoc json julia ocaml ocamltype php python ql razor ruby rust scala tsx
+typescript verilog
+```
+
+These select the grammars bundled with `TreeSitter.DotNet`. There is no filename-based detection or mismatch validation: source is parsed using the requested grammar, even if it is written in another language. Tree-sitter may recover with ERROR/missing nodes, or accept the source. Syntax findings are successful analysis results (exit 0), not compiler errors or language-identification guarantees.
+
+Text output includes the source, language, syntax tree S-expression, and syntax findings. JSON emits one document with `schemaVersion: 1` and a `results` array. Each entry has `source` (path or `stdin`), canonical lowercase `language`, and `analysis` containing `syntaxTree`, `hasErrors`, and `diagnostics`. Each diagnostic contains `nodeType`, `isMissing`, and `start`/`end` positions (`row`, `column`). Positions are zero-based, columns count UTF-16 code units, and end positions are exclusive. Diagnostics describe Tree-sitter error/missing nodes, not generated compiler messages.
+
+Cancellation is checked around the synchronous native parse and during traversal; the binding does not support interrupting an in-progress native parse.
+
+### Using the analyzer library
+
+`CodeHealth.Analyzer` targets .NET Standard 2.0 and has no CLI or terminal dependencies. Native Tree-sitter runtime assets and grammars are transitive package dependencies; supported platforms are Windows, Linux, and macOS on the architectures provided by `TreeSitter.DotNet` (not a pure-managed or browser implementation).
+
+```csharp
+using CodeHealth.Analyzer;
+using Microsoft.Extensions.DependencyInjection;
+
+services.AddCodeHealthAnalyzer(); // ICodeAnalyzer; safe to register more than once
+// Resolve ICodeAnalyzer from your application's service provider.
+
+// DI is optional:
+ICodeAnalyzer analyzer = new TreeSitterCodeAnalyzer();
+var result = analyzer.Analyze("print('hello')", AnalysisLanguage.Python);
+```
+
+Registration preserves an existing `ICodeAnalyzer` registration. The default service is stateless and creates/disposes native resources per call; returned models do not retain native handles.
 
 ## Output and exit contract
 
@@ -64,7 +98,7 @@ Example JSON error on stderr:
 | Exit | Meaning |
 | --- | --- |
 | 0 | Successful execution, including help/version |
-| 1 | Execution failure, including the current not-implemented outcome |
+| 1 | Execution failure |
 | 2 | Invalid arguments or input |
 | 3 | File/input access failure |
 | 130 | User cancellation (Ctrl+C) |
@@ -72,7 +106,7 @@ Example JSON error on stderr:
 Example agent invocation:
 
 ```sh
-codehealth analyze src/Foo.cs --format json >result.json 2>errors.json
+codehealth analyze src/Foo.cs --language csharp --format json >result.json 2>errors.json
 status=$?
 ```
 

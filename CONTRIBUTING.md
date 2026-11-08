@@ -24,7 +24,11 @@ Keep this lean: add a folder or abstraction for a real responsibility, not an em
 5. Propagate the supplied cancellation token to I/O and analysis. Return outcomes; never call `Environment.Exit`.
 6. Add unit tests, then process tests for the public syntax, stream separation, JSON contract, and exit code.
 
-Analysis belongs in `CodeHealth.Analyzer`, not commands. Preserve the analyzer's .NET Standard compatibility unless a deliberate framework upgrade is approved.
+Analysis belongs in `CodeHealth.Analyzer`, not commands. Preserve the analyzer's .NET Standard compatibility unless a deliberate framework upgrade is approved. Treat its public API as a reusable package: `ICodeAnalyzer` accepts text, `AnalysisLanguage`, and cancellation; managed results must not expose native handles or CLI models. `AddCodeHealthAnalyzer()` uses DI abstractions and preserves consumer overrides. Direct construction remains supported. Native resources are owned per analysis call; do not share mutable parsers across calls.
+
+`analyze --language <LANGUAGE>` is required and selects a bundled grammar for all inputs; do not infer language from extensions. When adding a language, verify the native grammar on supported platforms, extend `AnalysisLanguage` and any grammar-ID mapping, update CLI help/README, and keep the grammar-loading theory exhaustive. Tree-sitter ERROR/missing nodes are findings (exit 0), not execution errors. Output coordinates use zero-based rows and UTF-16 columns with exclusive ends. Native parsing is synchronous and cannot be interrupted by the current binding; check cancellation around parsing and during traversal.
+
+Files are read through `IInputFileSystem` after resolution. Handle access failures again at read time (files can disappear between checks); render no partial success document. Keep text rendering in Output, and serialize all source results as one versioned JSON response.
 
 ## Error and terminal boundaries
 
@@ -42,7 +46,7 @@ Analysis belongs in `CodeHealth.Analyzer`, not commands. Preserve the analyzer's
 | `CodeHealth.Cli.Tests` | Resolver, rendering, error mapping, bootstrap, command execution and DI utilities |
 | `CodeHealth.Cli.IntegrationTests` | Real CLI processes, stdin, stdout/stderr, parser errors and exit codes |
 | `CodeHealth.ArchitectureTests` | Assembly dependencies, feature conventions and source guards |
-| `CodeHealth.Analyzer.Tests` | Reserved for future analyzer behavior; intentionally has no tests yet |
+| `CodeHealth.Analyzer.Tests` | Native grammar loading, parsing, syntax findings/positions, cancellation, reusable API and DI registration |
 
 Use xUnit, Shouldly assertions, NSubstitute at boundaries, and seeded Bogus data when varied data adds value. Spectre.Console.Testing is available for rendering tests. Do not generate random data where a simple constant makes the test clearer.
 
@@ -64,3 +68,5 @@ dotnet test CodeHealth.slnx -c Release
 dotnet test tests/CodeHealth.Cli.Tests --collect:"XPlat Code Coverage"
 dotnet format CodeHealth.slnx --verify-no-changes
 ```
+
+After native-loading changes, also publish using the README's standalone command and parse source with the published executable. The binding has a custom grammar loader; the analyzer consults the host's native search directories so single-file extraction works. Debug/test output alone does not verify that deployment path. Only report platforms actually tested.

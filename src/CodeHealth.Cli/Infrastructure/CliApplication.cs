@@ -26,6 +26,7 @@ public static class CliApplication
             services.AddSingleton<IResultWriter>(output);
             services.AddSingleton<IInputFileSystem, InputFileSystem>();
             services.AddSingleton<IInputResolver, InputResolver>();
+            services.AddCodeHealthAnalyzer();
 
             var app = new CommandApp(new TypeRegistrar(services));
             app.Configure(config =>
@@ -35,9 +36,10 @@ public static class CliApplication
                 config.ConfigureConsole(TerminalConsole.Create(terminal.Output, terminal.IsOutputRedirected, terminal.NoColor));
                 config.PropagateExceptions();
                 config.UseStrictParsing();
+
                 config.AddCommand<AnalyzeCommand>("analyze")
-                    .WithDescription("Resolve input for analysis (analysis is not implemented yet).")
-                    .WithExample("analyze", "src/Foo.cs", "--format", "json");
+                    .WithDescription("Inspect source syntax using an explicitly selected Tree-sitter grammar.")
+                    .WithExample("analyze", "src/Foo.cs", "--language", "csharp", "--format", "json");
             });
             var code = await app.RunAsync(normalized.Value, cancellationToken);
             return cancellationToken.IsCancellationRequested

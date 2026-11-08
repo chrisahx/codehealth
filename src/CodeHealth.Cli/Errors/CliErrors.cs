@@ -7,7 +7,6 @@ public static class CliErrors
     public static Error MissingInput => Validation("input.required", "No input was provided.", "Pass file arguments, use --files-from <path>, or pipe text into the command.");
     public static Error ConflictingInput => Validation("input.conflict", "File arguments and --files-from cannot be combined.", "Choose one explicit input mode.");
     public static Error EmptyInput => Validation("input.empty", "The input is empty.", "Provide non-empty text or at least one file path.");
-    public static Error NotImplemented => Error.Failure("analysis.not_implemented", "Analysis is not implemented yet.", Metadata("This build provides CLI infrastructure only; no analysis was performed."));
     public static Error Cancelled => Error.Failure("execution.cancelled", "The operation was cancelled.");
     public static Error Unexpected => Error.Unexpected("execution.unexpected", "An unexpected internal error occurred.", Metadata("Report this failure with the command and application version; do not include sensitive source code."));
 

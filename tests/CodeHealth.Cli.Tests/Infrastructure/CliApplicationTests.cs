@@ -19,13 +19,16 @@ public sealed class CliApplicationTests
     {
         OutputFormatDetection.Detect(["--", "--format", "json"]).ShouldBe(OutputFormat.Text);
         OutputFormatDetection.Detect(["--files-from=--format=json"]).ShouldBe(OutputFormat.Text);
+        OutputFormatDetection.Detect(["--language=--format=json"]).ShouldBe(OutputFormat.Text);
+        OutputFormatDetection.Detect(["--language", "json", "--format", "text"]).ShouldBe(OutputFormat.Text);
+        OutputFormatDetection.Detect(["--language", "python", "--format", "json"]).ShouldBe(OutputFormat.Json);
     }
 
     [Fact]
     public async Task Missing_terminal_input_is_a_usage_error()
     {
         var terminal = new TestTerminal(redirected: false);
-        (await CliApplication.RunAsync(["analyze", "--format", "json"], terminal)).ShouldBe(2);
+        (await CliApplication.RunAsync(["analyze", "--language", "csharp", "--format", "json"], terminal)).ShouldBe(2);
         terminal.Error.ToString()!.ShouldContain("input.required");
     }
 
@@ -35,7 +38,7 @@ public sealed class CliApplicationTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var terminal = new TestTerminal("source");
-        (await CliApplication.RunAsync(["analyze", "--format", "json"], terminal, cancellation.Token)).ShouldBe(130);
+        (await CliApplication.RunAsync(["analyze", "--language", "csharp", "--format", "json"], terminal, cancellation.Token)).ShouldBe(130);
         terminal.Error.ToString()!.ShouldContain("execution.cancelled");
     }
 
@@ -51,7 +54,7 @@ public sealed class CliApplicationTests
         terminal.IsOutputRedirected.Returns(true);
         terminal.IsErrorRedirected.Returns(true);
         terminal.Input.Returns(_ => throw new InvalidOperationException("secret stack details"));
-        (await CliApplication.RunAsync(["analyze", "--format", "json"], terminal)).ShouldBe(1);
+        (await CliApplication.RunAsync(["analyze", "--language", "csharp", "--format", "json"], terminal)).ShouldBe(1);
         using var document = JsonDocument.Parse(error.ToString());
         document.RootElement.GetProperty("errors")[0].GetProperty("code").GetString().ShouldBe("execution.unexpected");
         error.ToString().ShouldNotContain("secret");

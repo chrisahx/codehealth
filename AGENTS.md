@@ -5,6 +5,7 @@ This guide applies to the entire repository. Read `README.md` for the public CLI
 ## Purpose of project
 
 CodeHealth is an agent-friendly code-health analyzer. The goal is to evaluate code written by humans or AI agents, produce a code-health score, and recommend concrete fixes that improve that score. Both human-readable output and machine-readable automation are important.
+Think of the CodeHealth.Analyzer project as also be able to be a standalone nuget package in the future.
 
 ## Repository map
 
@@ -13,7 +14,7 @@ CodeHealth.slnx                         Solution containing two production and f
 Directory.Build.props                   Shared compiler/build settings
 Directory.Packages.props                Central NuGet package versions
 src/
-  CodeHealth.Analyzer/                  Analysis library; netstandard2.0; currently no implementation
+  CodeHealth.Analyzer/                  Reusable Tree-sitter syntax analysis and DI registration; netstandard2.0
   CodeHealth.Cli/                       net10.0 executable; assembly/executable name: codehealth
     Program.cs                          Process entry point and Ctrl+C wiring
     Commands/Analyze/                   AnalyzeCommand and AnalyzeSettings
@@ -26,7 +27,7 @@ src/
       Terminal/                         Terminal/stream abstraction and Spectre console setup
     Properties/PublishProfiles/         Standalone single-file publishing profile
 tests/
-  CodeHealth.Analyzer.Tests/            Reserved for analyzer tests; currently no test cases
+  CodeHealth.Analyzer.Tests/            Native grammars, parsing, diagnostics/positions, cancellation and DI
   CodeHealth.Cli.Tests/                 Unit tests and injected TestTerminal
   CodeHealth.Cli.IntegrationTests/      Real process tests of the public CLI contract
   CodeHealth.ArchitectureTests/         Dependency and source-convention guards
@@ -48,8 +49,8 @@ dotnet test CodeHealth.slnx --no-build --no-restore
 dotnet run --project src/CodeHealth.Cli -- --help
 dotnet run --project src/CodeHealth.Cli -- analyze --help
 
-# Smoke test: currently an intentional error, exit 1, not an analysis result.
-printf 'public class Example {}' | dotnet run --project src/CodeHealth.Cli -- analyze --format json
+# Smoke test: syntax inspection succeeds, exit 0.
+printf 'print("hello")' | dotnet run --project src/CodeHealth.Cli -- analyze --language python --format json
 ```
 
 Additional checks:
@@ -62,7 +63,7 @@ dotnet format CodeHealth.slnx --verify-no-changes
 
 Build before using `--no-build`, especially for integration tests: their build target copies the CLI and dependencies into the test output's `cli/` directory. The tests launch that copy via `dotnet`, not a nested build.
 
-The initial baseline passes 47 CLI unit tests, 13 process tests, and 7 architecture tests. The analyzer test project reports no tests; this is expected until analyzer behavior is added. Test counts will change as the project grows.
+All four test projects contain tests. Analyzer tests exercise every advertised native grammar; CLI process tests exercise the public command. Test counts change as the project grows.
 
 Publish a standalone executable with an explicit runtime identifier:
 
@@ -95,6 +96,7 @@ Keep these boundaries:
 
 ### Input
 
+- `analyze` requires `--language <LANGUAGE>` (case-insensitive enum names; see README/help). It selects one grammar for all inputs without language detection or extension checks.
 - Positional files or `--files-from <PATH>` select explicit input. Combining those two modes is an error.
 - Explicit input takes precedence over redirected stdin; sources are not silently merged.
 - `--files-from -` reads newline-delimited **paths** from redirected stdin.
@@ -102,7 +104,7 @@ Keep these boundaries:
 - Empty/whitespace-only source text and empty manifests are errors. Empty source files are valid input.
 - Manifest entries preserve spaces and ignore only empty lines. Relative paths resolve against the working directory, not the manifest directory.
 - No built-in glob expansion, manifest comments, shell execution, or NUL-delimited format. Use `--` for positional paths starting with `-`; use attached values for option values starting with `--`.
-- Files are checked for readability without buffering their entire contents. Stdin text and manifest path lists are currently buffered.
+- Files are checked for readability without buffering their entire contents, then read/parsed individually through `IInputFileSystem`. Stdin text, manifest path lists, and returned syntax trees/results are buffered.
 
 ### Output and errors
 
@@ -111,7 +113,8 @@ Keep these boundaries:
 - Error JSON uses `schemaVersion: 1` and an `errors` array with `code`, `message`, and optional `target`/`hint`. Schema version and error codes are machine contracts; absent optional fields are omitted.
 - No banners, prompts, or animations. Redirected output must not contain generated ANSI styling; honor `NO_COLOR` on terminals too.
 - Escape externally supplied text before Spectre markup rendering.
-- Exit codes: **0** success/help/version; **1** execution failure (including not implemented); **2** invalid arguments/input; **3** input access failure; **130** cancellation.
+- Analysis results contain syntax trees and Tree-sitter ERROR/missing nodes; findings are not execution errors or compiler diagnostics. JSON uses `schemaVersion: 1` and a `results` array. Positions are zero-based rows/UTF-16 columns with exclusive ends.
+- Exit codes: **0** success/help/version (including syntax findings); **1** execution failure; **2** invalid arguments/input; **3** input access failure; **130** cancellation.
 
 New value-taking options may require changes in both `CliArguments` and `OutputFormatDetection` so parser errors still honor JSON output. Spectre remains the syntax validator; bootstrap detection is only best-effort.
 
@@ -119,7 +122,7 @@ New value-taking options may require changes in both `CliArguments` and `OutputF
 
 - For a new command, add `Commands/<Feature>/<Feature>Command.cs` and `<Feature>Settings.cs`; inherit settings from `CliSettings`, normally use `AsyncCommand<TSettings>`, and register the command/services in `Infrastructure/CliApplication.cs`.
 - Validate `HasValidFormat` before reading input or doing work.
-- Put future parser/rule/scoring behavior and its tests in the analyzer projects. Keep CLI tests focused on orchestration and presentation.
+- Put parser/rule/scoring behavior and its tests in the analyzer projects. Keep CLI tests focused on orchestration and presentation. Register analysis via `AddCodeHealthAnalyzer()`; keep `ICodeAnalyzer` usable without DI. Native parsing cannot be interrupted by the current binding; check cancellation before/after parsing and during traversal. Test standalone publishing after native-loading changes.
 - Use xUnit and Shouldly. Use NSubstitute at boundaries, seeded Bogus only when varied data helps, and Spectre.Console.Testing for rendering where appropriate.
 - Cover changed behavior with unit tests; add process tests for public syntax, stdin behavior, stream separation, JSON schemas, and exit codes.
 - Architecture tests use NetArchTest plus lightweight source guards. The guards are not a semantic Roslyn analyzer; passing them does not establish complete architectural correctness.
