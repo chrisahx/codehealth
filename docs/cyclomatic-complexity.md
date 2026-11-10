@@ -47,6 +47,11 @@ function boundaries. Recognized damaged units have `status: incomplete`, an
 explanation, empty metrics and no findings; unaffected units are still measured.
 This is deliberately conservative, including errors inside nested functions.
 
+The additive `analysis.metricAvailabilities` lists this availability alongside
+other metrics, currently [parameter count](parameter-count.md). The singular
+`metricAvailability` retains its complexity meaning. Functions also have
+metric-specific `metricAvailabilities`; their existing `status` remains unchanged.
+
 Functions have `name`, `kind`, `start`, `end`, `status`, optional `explanation`,
 `metrics`, `decisions` (kind and range), and `findings`. Measurements are separate
 from findings. Above the default configurable analyzer target of 5, emit warning

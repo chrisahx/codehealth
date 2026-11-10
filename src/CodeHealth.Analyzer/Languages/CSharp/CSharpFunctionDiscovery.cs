@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CodeHealth.Analyzer.Metrics.CyclomaticComplexity;
+using CodeHealth.Analyzer.Metrics.ParameterCount;
 using TreeSitter;
 
 namespace CodeHealth.Analyzer.Languages.CSharp;
@@ -16,7 +17,7 @@ internal static class CSharpFunctionDiscovery
         node.Type is "property_declaration" or "indexer_declaration"
         && node.NamedChildren.Any(c => c.Type == "arrow_expression_clause");
 
-    internal static IReadOnlyList<FunctionAnalysis> Analyze(Node root, int target, CancellationToken token)
+    internal static IReadOnlyList<FunctionAnalysis> Analyze(Node root, int target, int parameterTarget, CancellationToken token)
     {
         var functions = new List<FunctionAnalysis>();
         var globals = root.NamedChildren.Where(c => c.Type == "global_statement"
@@ -26,7 +27,7 @@ internal static class CSharpFunctionDiscovery
             var range = new SourceRange(CSharpCyclomaticComplexityRules.Range(globals[0]).Start,
                 CSharpCyclomaticComplexityRules.Range(globals[globals.Length - 1]).End);
             functions.Add(Measure("<top-level>", "top-level", range, globals,
-                globals.Any(n => n.HasError), target, token));
+                globals.Any(n => n.HasError), null, target, parameterTarget, token));
         }
 
         var pending = new Stack<(Node Node, string Scope)>();
@@ -52,7 +53,7 @@ internal static class CSharpFunctionDiscovery
                 }
                 if (bodies.Length > 0)
                     functions.Add(Measure(name, Kind(node), CSharpCyclomaticComplexityRules.Range(node),
-                        bodies, node.HasError, target, token));
+                        bodies, node.HasError, node, target, parameterTarget, token));
                 childScope = name;
             }
             else if (node.Type is "class_declaration" or "struct_declaration" or "record_declaration"
@@ -68,22 +69,39 @@ internal static class CSharpFunctionDiscovery
     }
 
     private static FunctionAnalysis Measure(string name, string kind, SourceRange range,
-        IEnumerable<Node> bodies, bool damaged, int target, CancellationToken token)
+        IEnumerable<Node> bodies, bool damaged, Node? function, int target, int parameterTarget, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (damaged)
             return new FunctionAnalysis(name, kind, range,
                 new ReadOnlyDictionary<string, int>(new Dictionary<string, int>()),
                 Array.Empty<DecisionEvidence>(), Array.Empty<MetricFinding>(),
-                "Syntax errors in this function make measurement unreliable.");
+                "Syntax errors in this function make measurement unreliable.",
+                Array.AsReadOnly(new[]
+                {
+                    new MetricAvailability("incomplete", "Syntax errors in this function make measurement unreliable."),
+                    CSharpParameterCountRules.Availability("incomplete", "Syntax errors in this function make measurement unreliable.")
+                }));
         var nodes = CSharpCyclomaticComplexityRules.Walk(bodies, token).ToArray();
         var decisions = CSharpCyclomaticComplexityRules.Decisions(nodes, token);
         var value = CyclomaticComplexityCalculator.Calculate(decisions, token);
         var patterns = value > target ? CSharpRefactoringPatterns.Suggest(nodes, token)
             : Array.Empty<RefactoringSuggestion>();
+        var metrics = new Dictionary<string, int> { ["cyclomaticComplexity"] = value };
+        var findings = CyclomaticComplexityGuidance.Create(value, target, range, patterns).ToList();
+        var parameterCount = CSharpParameterCountRules.Count(function, token);
+        var parameterAvailability = parameterCount.HasValue
+            ? CSharpParameterCountRules.Availability("supported")
+            : CSharpParameterCountRules.Availability("unsupported",
+                "This anonymous method omits its parameter list; its parameter count requires semantic information.");
+        if (parameterCount.HasValue)
+        {
+            metrics.Add("parameterCount", parameterCount.Value);
+            findings.AddRange(ParameterCountGuidance.Create(parameterCount.Value, parameterTarget, range, kind));
+        }
         return new FunctionAnalysis(name, kind, range,
-            new ReadOnlyDictionary<string, int>(new Dictionary<string, int> { ["cyclomaticComplexity"] = value }),
-            decisions, CyclomaticComplexityGuidance.Create(value, target, range, patterns));
+            new ReadOnlyDictionary<string, int>(metrics), decisions, findings.AsReadOnly(),
+            metricAvailabilities: Array.AsReadOnly(new[] { new MetricAvailability("supported"), parameterAvailability }));
     }
 
     private static string Qualify(string scope, string name) => scope.Length == 0 ? name : scope + "." + name;

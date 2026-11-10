@@ -1,6 +1,6 @@
 # CodeHealth
 
-An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity and recommends refactorings above a default target of **5**. Overall health scores and semantic analysis are not implemented.
+An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity and parameter count, recommending refactorings above default targets of **5** and **3**, respectively. Overall health scores and semantic analysis are not implemented.
 
 ## Requirements and development
 
@@ -86,7 +86,7 @@ An illustrative function result (decision evidence omitted here):
   "start": { "row": 4, "column": 4 },
   "end": { "row": 14, "column": 5 },
   "status": "supported",
-  "metrics": { "cyclomaticComplexity": 3 },
+  "metrics": { "cyclomaticComplexity": 3, "parameterCount": 2 },
   "findings": []
 }
 ```
@@ -102,6 +102,27 @@ Findings stay on stdout and return exit **0**, not a threshold failure.
 
 Schema version 1 permits additive fields; consumers must ignore unknown fields.
 Existing fields' types and meanings remain unchanged.
+
+### C# parameter count
+
+Functions also report `metrics.parameterCount`, counting explicitly declared
+parameters, including optional, `params`, and modifier parameters once each.
+Nested functions are measured separately. The default target is **3**: three
+parameters produce **no finding**; four or more emit a `design.parameter-count`
+warning with conditional refactoring advice inspired by Clean Code.
+
+This uses the existing executable-function scope, not declaration-only members
+or primary constructors. Accessors and top-level units have zero explicitly
+declared function parameters; indexer declaration parameters are outside this
+increment. Anonymous methods omitting their parameter list report an unavailable
+count, never a guessed zero. See the [full counting policy](docs/parameter-count.md)
+for details and recovery rules.
+
+`analysis.metricAvailabilities` lists availability for both metrics. The existing
+singular `metricAvailability` still describes cyclomatic complexity. Function
+`metricAvailabilities` explains metric-specific limitations. Other languages
+report unsupported; damaged functions retain empty metrics. Text displays both
+measurements. Warnings remain successful results on stdout (exit **0**).
 
 ### Using the analyzer library
 
@@ -119,7 +140,7 @@ ICodeAnalyzer analyzer = new TreeSitterCodeAnalyzer();
 var result = analyzer.Analyze("print('hello')", AnalysisLanguage.Python);
 ```
 
-Registration preserves an existing `ICodeAnalyzer` registration. The default service creates/disposes native resources per call; returned models do not retain native handles. Configure the target through `new TreeSitterCodeAnalyzer(new AnalyzerOptions { CyclomaticComplexityTarget = 5 })` (positive integers only), or register an `AnalyzerOptions` instance with DI. Construction snapshots the target, so the analyzer remains safe for concurrent calls. There is no CLI threshold override yet.
+Registration preserves an existing `ICodeAnalyzer` registration. The default service creates/disposes native resources per call; returned models do not retain native handles. Configure targets through `new TreeSitterCodeAnalyzer(new AnalyzerOptions { CyclomaticComplexityTarget = 5, ParameterCountTarget = 3 })`, or register an `AnalyzerOptions` instance with DI. Complexity targets must be positive; parameter-count targets may be zero or greater. Construction snapshots both targets, so the analyzer remains safe for concurrent calls. There is no CLI threshold override yet.
 
 ## Output and exit contract
 

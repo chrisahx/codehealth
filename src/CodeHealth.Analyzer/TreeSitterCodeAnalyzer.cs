@@ -8,6 +8,7 @@ namespace CodeHealth.Analyzer;
 public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
 {
     private readonly int complexityTarget;
+    private readonly int parameterCountTarget;
 
     public TreeSitterCodeAnalyzer() : this(new AnalyzerOptions()) { }
 
@@ -17,7 +18,10 @@ public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
             throw new ArgumentNullException(nameof(options));
         if (options.CyclomaticComplexityTarget < 1)
             throw new ArgumentOutOfRangeException(nameof(options));
+        if (options.ParameterCountTarget < 0)
+            throw new ArgumentOutOfRangeException(nameof(options));
         complexityTarget = options.CyclomaticComplexityTarget;
+        parameterCountTarget = options.ParameterCountTarget;
     }
 
     public AnalysisResult Analyze(string content, AnalysisLanguage language,
@@ -68,11 +72,16 @@ public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
             : root.HasError
                 ? new MetricAvailability("incomplete", "Syntax recovery may hide function boundaries; damaged functions are not measured.")
                 : new MetricAvailability("supported");
+        var parameterAvailability = CSharpParameterCountRules.Availability(availability.Status,
+            language != AnalysisLanguage.CSharp
+                ? "Parameter count is not implemented for this language."
+                : availability.Explanation);
         var functions = language == AnalysisLanguage.CSharp
-            ? CSharpFunctionDiscovery.Analyze(root, complexityTarget, cancellationToken)
+            ? CSharpFunctionDiscovery.Analyze(root, complexityTarget, parameterCountTarget, cancellationToken)
             : Array.Empty<FunctionAnalysis>();
         cancellationToken.ThrowIfCancellationRequested();
-        return new AnalysisResult(expression, root.HasError, diagnostics.AsReadOnly(), availability, functions);
+        return new AnalysisResult(expression, root.HasError, diagnostics.AsReadOnly(), availability, functions,
+            Array.AsReadOnly(new[] { availability, parameterAvailability }));
     }
 
     private static string ResolveGrammarLibrary(string grammarId)

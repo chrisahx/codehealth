@@ -18,12 +18,19 @@ public sealed record AnalysisResponse(IReadOnlyList<SourceAnalysis> Results)
             text.AppendLine(result.Analysis.SyntaxTree);
             foreach (var diagnostic in result.Analysis.Diagnostics)
                 text.AppendLine($"  {(diagnostic.IsMissing ? "MISSING" : "ERROR")} {diagnostic.NodeType} at {diagnostic.Start.Row}:{diagnostic.Start.Column}-{diagnostic.End.Row}:{diagnostic.End.Column} (zero-based UTF-16)");
-            var availability = result.Analysis.MetricAvailability;
-            text.AppendLine($"Cyclomatic complexity: {availability.Status}. {availability.Explanation}".TrimEnd());
+            foreach (var availability in result.Analysis.MetricAvailabilities)
+            {
+                var label = availability.Metric == "parameterCount" ? "Parameter count" : "Cyclomatic complexity";
+                text.AppendLine($"{label}: {availability.Status}. {availability.Explanation}".TrimEnd());
+            }
             foreach (var function in result.Analysis.Functions)
             {
                 var measurement = function.Metrics.TryGetValue("cyclomaticComplexity", out var value)
                     ? $"cyclomatic complexity {value}" : $"incomplete: {function.Explanation}";
+                if (function.Metrics.TryGetValue("parameterCount", out var parameterCount))
+                    measurement += $", parameter count {parameterCount}";
+                else if (function.MetricAvailabilities?.FirstOrDefault(a => a.Metric == "parameterCount") is { } parameterAvailability)
+                    measurement += $", parameter count {parameterAvailability.Status}: {parameterAvailability.Explanation}";
                 text.AppendLine($"  {function.Name} ({function.Kind}) at {function.Start.Row}:{function.Start.Column}-{function.End.Row}:{function.End.Column} (zero-based UTF-16): {measurement}");
                 foreach (var finding in function.Findings)
                 {

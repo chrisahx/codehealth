@@ -34,12 +34,15 @@ Files are read through `IInputFileSystem` after resolution. Handle access failur
 
 C# function discovery, node counting rules, and conservative refactoring patterns
 live in `CodeHealth.Analyzer/Languages/CSharp`. Shared aggregation and threshold
-guidance live in `Metrics/CyclomaticComplexity`; managed reusable finding and
+guidance live in `Metrics/CyclomaticComplexity` and `Metrics/ParameterCount`; managed reusable finding and
 suggestion contracts live in `Models`. Do not put grammar node names in renderers
 or shared calculators, and do not add a speculative plugin framework.
 
-The [named counting policy](docs/cyclomatic-complexity.md) is the measurement
-contract. Extend tests under analyzer `Languages/CSharp` and `Metrics` for every
+The [complexity counting policy](docs/cyclomatic-complexity.md) and
+[parameter-count policy](docs/parameter-count.md) are measurement contracts.
+Parameter-count findings start above the default target of 3, not at 3. Preserve
+the singular complexity `metricAvailability` when adding to the plural
+`metricAvailabilities`; report metric-specific limitations without guessed zeros. Extend tests under analyzer `Languages/CSharp` and `Metrics` for every
 rule, including ambiguous constructs and syntax recovery. When adding a second
 metric language, implement its rules, register its capability at the analyzer
 boundary, and validate the minimal shared abstractions against it. Other syntax

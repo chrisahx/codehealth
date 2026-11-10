@@ -172,6 +172,53 @@ public sealed class CliProcessTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(false, 4)]
+    [InlineData(true, 3)]
+    [InlineData(true, 4)]
+    public async Task Parameter_counts_from_stdin_or_files_warn_only_above_three(bool useFile, int count)
+    {
+        var parameters = string.Join(", ", Enumerable.Range(0, count).Select(i => $"int p{i}"));
+        var source = $"class C {{ void M({parameters}) {{}} }}";
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, source);
+            var args = new List<string> { "analyze", "--language", "csharp", "--format", "json" };
+            if (useFile)
+                args.Add(path);
+            var result = await Run(args.ToArray(), useFile ? "ignored stdin" : source);
+            AssertAnalysis(result, 1);
+            using var document = JsonDocument.Parse(result.Output);
+            var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
+            analysis.GetProperty("metricAvailabilities").EnumerateArray()
+                .Single(a => a.GetProperty("metric").GetString() == "parameterCount")
+                .GetProperty("status").GetString().ShouldBe("supported");
+            var function = analysis.GetProperty("functions")[0];
+            function.GetProperty("metrics").GetProperty("parameterCount").GetInt32().ShouldBe(count);
+            function.GetProperty("metrics").GetProperty("cyclomaticComplexity").GetInt32().ShouldBe(1);
+            function.GetProperty("findings").GetArrayLength().ShouldBe(count > 3 ? 1 : 0);
+            if (count > 3)
+                function.GetProperty("findings")[0].GetProperty("ruleCode").GetString().ShouldBe("design.parameter-count");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Parameter_count_text_warnings_are_successful_results()
+    {
+        var result = await Run(["analyze", "--language", "csharp"], "void M(int a, int b, int c, int d) {}");
+        result.ExitCode.ShouldBe(0, result.Error);
+        result.Error.ShouldBeEmpty();
+        result.Output.ShouldContain("parameter count 4");
+        result.Output.ShouldContain("design.parameter-count");
+        result.Output.ShouldNotContain("\u001b");
+    }
+
     [Fact]
     public async Task Unsupported_complexity_preserves_syntax_inspection()
     {
@@ -181,6 +228,9 @@ public sealed class CliProcessTests
         var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
         analysis.GetProperty("metricAvailability").GetProperty("status").GetString().ShouldBe("unsupported");
         analysis.GetProperty("functions").GetArrayLength().ShouldBe(0);
+        analysis.GetProperty("metricAvailabilities").EnumerateArray()
+            .Single(a => a.GetProperty("metric").GetString() == "parameterCount")
+            .GetProperty("status").GetString().ShouldBe("unsupported");
         analysis.GetProperty("syntaxTree").GetString()!.ShouldContain("function_definition");
     }
 
