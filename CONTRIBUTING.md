@@ -143,3 +143,29 @@ dotnet format CodeHealth.slnx --verify-no-changes
 ```
 
 After native-loading changes, also publish using the README's standalone command and parse source with the published executable. The binding has a custom grammar loader; the analyzer consults the host's native search directories so single-file extraction works. Debug/test output alone does not verify that deployment path. Only report platforms actually tested.
+
+## Release automation
+
+`.forgejo/workflows/release.yml` runs on pushed `v*` tags and validates the version
+before building. Enable Forgejo Actions and use an x64 Linux runner with the
+`docker` label and Docker available to launch job containers. The job runs inside
+`ghcr.io/catthehacker/ubuntu:act-latest`, rather than relying on tools installed on
+the runner host. This image supplies the action runtimes, shell, archive tools,
+and native dependencies; setup-dotnet installs the SDK pinned by `global.json`.
+The job needs network access to ghcr.io, data.forgejo.org, GitHub,
+code.forgejo.org, Microsoft's SDK downloads, and NuGet feeds.
+
+Uploads use the automatic `forgejo.token`, which must be allowed to write
+repository releases. No personal access token is required. Protect release tags
+and restrict who can push them: tagged code runs with this token. The upload step
+runs only after Release tests, all six RID publishes, the packaged Linux x64
+native-parsing smoke test, and checksum generation succeed. Tags with a prerelease
+suffix create prereleases. Existing releases are not overwritten automatically;
+use a new version tag for a new release.
+
+Only the Linux x64 executable is run by this workflow. Cross-publishing does not
+establish native runtime compatibility for ARM64, Windows, or macOS; validate on
+those systems before claiming they have been tested. When changing dependencies
+or the target RID list, confirm that TreeSitter.DotNet supplies corresponding
+native runtime assets. Keep the standalone publish profile self-contained and
+single-file, without trimming or Native AOT.

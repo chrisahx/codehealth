@@ -251,6 +251,24 @@ dotnet publish src/CodeHealth.Cli -c Release -r linux-x64 \
 
 Use another supported RID, such as `linux-arm64`, `win-x64`, or `osx-arm64`, for other targets. Each target needs its own published executable; this is not a .NET tool package. Native runtime libraries are bundled and extracted by .NET at startup, which requires a writable extraction location (configurable with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`). Debug symbols from referenced projects may also appear in the publish directory and are not required to run the executable.
 
+### Forgejo releases
+
+Push a version tag such as `v1.2.3` (or `v1.2.3-rc.1` for a prerelease) to run
+[the release workflow](.forgejo/workflows/release.yml). It tests the solution,
+then creates a Forgejo release with standalone CLI archives for Linux, Windows,
+and macOS on x64 and ARM64, plus `SHA256SUMS`. Windows assets use `.zip`; Linux
+and macOS assets use `.tar.gz` and preserve the executable bit. Each archive
+contains the executable and license; no .NET installation is required.
+
+```sh
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+The workflow smoke-tests the packaged Linux x64 executable, including native C#
+parsing. Other targets are cross-published, not executed on the release runner.
+See [release runner setup](CONTRIBUTING.md#release-automation) for prerequisites.
+
 ## Structure and tests
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for command conventions, boundaries, and the test strategy.

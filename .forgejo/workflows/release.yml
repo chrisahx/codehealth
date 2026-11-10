@@ -1,0 +1,95 @@
+name: Publish standalone CLI
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: docker
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      RELEASE_TAG: ${{ forgejo.ref_name }}
+    steps:
+      - name: Check out source
+        uses: https://data.forgejo.org/actions/checkout@v7
+
+      - name: Install pinned .NET SDK
+        uses: https://github.com/actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Validate release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo 'Release tags must use vMAJOR.MINOR.PATCH with an optional prerelease suffix.' >&2
+            exit 1
+          fi
+
+      - name: Build and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore CodeHealth.slnx
+          dotnet build CodeHealth.slnx -c Release --no-restore
+          dotnet test CodeHealth.slnx -c Release --no-build --no-restore
+
+      - name: Publish and package standalone executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          for rid in linux-x64 linux-arm64 win-x64 win-arm64 osx-x64 osx-arm64; do
+            output="artifacts/release/$rid"
+            dotnet publish src/CodeHealth.Cli -c Release -r "$rid" \
+              -p:PublishProfile=Standalone -p:Version="${RELEASE_TAG#v}" -o "$output"
+
+            executable=codehealth
+            if [[ "$rid" == win-* ]]; then
+              executable=codehealth.exe
+            fi
+            test -s "$output/$executable"
+            cp LICENSE "$output/LICENSE"
+            if [[ "$rid" == win-* ]]; then
+              (cd "$output" && zip -j "$OLDPWD/dist/release/codehealth-$RELEASE_TAG-$rid.zip" "$executable" LICENSE)
+            else
+              chmod +x "$output/$executable"
+              tar -czf "dist/release/codehealth-$RELEASE_TAG-$rid.tar.gz" -C "$output" "$executable" LICENSE
+            fi
+          done
+
+      - name: Smoke test packaged Linux x64 executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          smoke_dir="$(mktemp -d)"
+          trap 'rm -rf "$smoke_dir"' EXIT
+          tar -xzf "dist/release/codehealth-$RELEASE_TAG-linux-x64.tar.gz" -C "$smoke_dir"
+          "$smoke_dir/codehealth" --version
+          printf 'class Example { int Answer() => 42; }' | \
+            "$smoke_dir/codehealth" analyze --language csharp --format json > "$smoke_dir/result.json"
+          jq -e '.schemaVersion == 2 and (.results | length == 1) and .results[0].analysis.hasErrors == false' "$smoke_dir/result.json"
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist/release
+          sha256sum *.tar.gz *.zip > SHA256SUMS
+
+      - name: Upload release assets
+        uses: https://code.forgejo.org/actions/forgejo-release@98265452477dafb3f0f27ba9c462c90b18cb44fd # v2.13.4
+        with:
+          direction: upload
+          url: ${{ forgejo.server_url }}
+          repo: ${{ forgejo.repository }}
+          tag: ${{ forgejo.ref_name }}
+          token: ${{ forgejo.token }}
+          release-dir: dist/release
+          prerelease: ${{ contains(forgejo.ref_name, '-') }}
