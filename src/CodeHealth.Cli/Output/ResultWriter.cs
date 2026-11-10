@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using CodeHealth.Analyzer;
 using CodeHealth.Cli.Errors;
 using CodeHealth.Cli.Infrastructure.Terminal;
 using ErrorOr;
@@ -9,10 +11,26 @@ namespace CodeHealth.Cli.Output;
 
 public sealed class ResultWriter(ITerminal terminal) : IResultWriter
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
     {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(info =>
+        {
+            // Keep the library's detailed availability API independent of the CLI schema.
+            var excludedProperty = info.Type == typeof(AnalysisResult) ? "metricAvailability"
+                : info.Type == typeof(FunctionAnalysis) ? "metricAvailabilities" : null;
+            if (excludedProperty is not null
+                && info.Properties.FirstOrDefault(p => p.Name == excludedProperty) is { } property)
+                info.Properties.Remove(property);
+        });
+        return new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            TypeInfoResolver = resolver
+        };
+    }
 
     public void WriteResult<T>(T result, string text, OutputFormat format)
     {

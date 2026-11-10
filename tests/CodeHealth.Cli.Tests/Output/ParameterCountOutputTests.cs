@@ -21,13 +21,14 @@ public sealed class ParameterCountOutputTests
         new ResultWriter(terminal).WriteResult(response, response.ToText(), OutputFormat.Json);
         terminal.Error.ToString().ShouldBeEmpty();
         using var document = JsonDocument.Parse(terminal.Output.ToString()!);
-        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
+        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(2);
         var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
-        analysis.GetProperty("metricAvailability").GetProperty("metric").GetString().ShouldBe("cyclomaticComplexity");
+        analysis.TryGetProperty("metricAvailability", out _).ShouldBeFalse();
         var availability = analysis.GetProperty("metricAvailabilities").EnumerateArray().Single(a => a.GetProperty("metric").GetString() == "parameterCount");
         availability.GetProperty("policy").GetString().ShouldBe("csharp-parameter-count-v1");
         availability.GetProperty("status").GetString().ShouldBe("supported");
         var function = analysis.GetProperty("functions")[0];
+        function.TryGetProperty("metricAvailabilities", out _).ShouldBeFalse();
         function.GetProperty("metrics").GetProperty("parameterCount").GetInt32().ShouldBe(count);
         function.GetProperty("metrics").GetProperty("cyclomaticComplexity").GetInt32().ShouldBe(1);
         function.GetProperty("findings").GetArrayLength().ShouldBe(findings);

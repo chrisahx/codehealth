@@ -34,20 +34,28 @@ Files are read through `IInputFileSystem` after resolution. Handle access failur
 
 C# function discovery, node counting rules, and conservative refactoring patterns
 live in `CodeHealth.Analyzer/Languages/CSharp`. Shared aggregation and threshold
-guidance live in `Metrics/CyclomaticComplexity` and `Metrics/ParameterCount`; managed reusable finding and
+guidance live in `Metrics/CyclomaticComplexity`, `Metrics/ParameterCount`, and
+`Metrics/FunctionLineCount`; managed reusable finding and
 suggestion contracts live in `Models`. Do not put grammar node names in renderers
 or shared calculators, and do not add a speculative plugin framework.
 
-The [complexity counting policy](docs/cyclomatic-complexity.md) and
-[parameter-count policy](docs/parameter-count.md) are measurement contracts.
-Parameter-count findings start above the default target of 3, not at 3. Preserve
-the singular complexity `metricAvailability` when adding to the plural
-`metricAvailabilities`; report metric-specific limitations without guessed zeros. Extend tests under analyzer `Languages/CSharp` and `Metrics` for every
+The [complexity counting policy](docs/cyclomatic-complexity.md),
+[parameter-count policy](docs/parameter-count.md), and
+[function-line-count policy](docs/function-line-count.md) are measurement contracts.
+Parameter-count findings start above the default target of 3, not at 3.
+Function body line-count findings start above 30, not at 30; exclude signatures,
+outer braces, blank lines and comment-only lines. Nested-function code contributes
+to enclosing body length, unlike nested decisions in complexity. CLI analysis JSON
+schema version 2 emits only `analysis.metricAvailabilities`, not the singular
+availability or per-function lists. Preserve the analyzer library's detailed
+availability API for library consumers and text rendering; never guess zeros.
+Extend tests under analyzer `Languages/CSharp` and `Metrics` for every
 rule, including ambiguous constructs and syntax recovery. When adding a second
 metric language, implement its rules, register its capability at the analyzer
 boundary, and validate the minimal shared abstractions against it. Other syntax
 languages must report unsupported, never zero. Keep decisions in nested
-functions separate, propagate cancellation during discovery/traversal, and
+functions separate, while counting nested-function lines in enclosing body length.
+Propagate cancellation during discovery/traversal, and
 finish managed snapshots before disposing native resources.
 
 Generate metric-specific suggestions from tested evidence. Reuse
@@ -55,8 +63,10 @@ Generate metric-specific suggestions from tested evidence. Reuse
 fields are optional. Conservative fallback guidance is preferable to claims
 requiring unavailable semantic information. Add CLI unit/process tests for
 additive schema fields, availability, stdout/stderr separation and successful
-warning exits. JSON schema version 1 allows additive fields; existing field
-meaning/type changes require versioning.
+warning exits. Analysis JSON uses schema version 2; errors retain version 1.
+Additive fields are allowed; removing fields or changing existing field meanings
+or types requires versioning. Keep CLI serialization policy in Output, not in
+analyzer models.
 
 ## Error and terminal boundaries
 

@@ -1,6 +1,6 @@
 # CodeHealth
 
-An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity and parameter count, recommending refactorings above default targets of **5** and **3**, respectively. Overall health scores and semantic analysis are not implemented.
+An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity, parameter count, and body line count, recommending refactorings above default targets of **5**, **3**, and **30**, respectively. Overall health scores and semantic analysis are not implemented.
 
 ## Requirements and development
 
@@ -56,7 +56,7 @@ typescript verilog
 
 These select the grammars bundled with `TreeSitter.DotNet`. There is no filename-based detection or mismatch validation: source is parsed using the requested grammar, even if it is written in another language. Tree-sitter may recover with ERROR/missing nodes, or accept the source. Syntax findings are successful analysis results (exit 0), not compiler errors or language-identification guarantees.
 
-Text output includes the source, language, syntax tree S-expression, and syntax findings. JSON emits one document with `schemaVersion: 1` and a `results` array. Each entry has `source` (path or `stdin`), canonical lowercase `language`, and `analysis` containing `syntaxTree`, `hasErrors`, and `diagnostics`. Each diagnostic contains `nodeType`, `isMissing`, and `start`/`end` positions (`row`, `column`). Positions are zero-based, columns count UTF-16 code units, and end positions are exclusive. Diagnostics describe Tree-sitter error/missing nodes, not generated compiler messages.
+Text output includes the source, language, syntax tree S-expression, and syntax findings. JSON emits one document with `schemaVersion: 2` and a `results` array. Each entry has `source` (path or `stdin`), canonical lowercase `language`, and `analysis` containing `syntaxTree`, `hasErrors`, and `diagnostics`. Each diagnostic contains `nodeType`, `isMissing`, and `start`/`end` positions (`row`, `column`). Positions are zero-based, columns count UTF-16 code units, and end positions are exclusive. Diagnostics describe Tree-sitter error/missing nodes, not generated compiler messages.
 
 Cancellation is checked around the synchronous native parse and during traversal; the binding does not support interrupting an in-progress native parse.
 
@@ -71,7 +71,7 @@ coalescing and conditional access do not add decisions. This is named policy
 [full counting policy and result contract](docs/cyclomatic-complexity.md) for
 examples, naming conventions, and recovery rules.
 
-JSON retains the syntax fields and adds `metricAvailability` and `functions` to
+JSON retains the syntax fields and adds `metricAvailabilities` and `functions` to
 `analysis`. Availability is `supported`, `unsupported` (other syntax languages),
 or `incomplete` (C# syntax recovery). Damaged functions have empty metrics and an
 explanation, not a misleading zero; unaffected functions are still measured.
@@ -86,7 +86,7 @@ An illustrative function result (decision evidence omitted here):
   "start": { "row": 4, "column": 4 },
   "end": { "row": 14, "column": 5 },
   "status": "supported",
-  "metrics": { "cyclomaticComplexity": 3, "parameterCount": 2 },
+  "metrics": { "cyclomaticComplexity": 3, "parameterCount": 2, "functionLineCount": 7 },
   "findings": []
 }
 ```
@@ -100,8 +100,10 @@ complexity; replacing an if chain with a switch is not a guaranteed reduction.
 Text output includes function ranges, measurements, warnings and suggestions.
 Findings stay on stdout and return exit **0**, not a threshold failure.
 
-Schema version 1 permits additive fields; consumers must ignore unknown fields.
-Existing fields' types and meanings remain unchanged.
+Analysis schema version 2 keeps a single `analysis.metricAvailabilities` list.
+It removes version 1's singular `analysis.metricAvailability` and repeated
+`functions[].metricAvailabilities`. Consumers must ignore unknown additive fields.
+Error responses remain schema version 1.
 
 ### C# parameter count
 
@@ -118,11 +120,33 @@ increment. Anonymous methods omitting their parameter list report an unavailable
 count, never a guessed zero. See the [full counting policy](docs/parameter-count.md)
 for details and recovery rules.
 
-`analysis.metricAvailabilities` lists availability for both metrics. The existing
-singular `metricAvailability` still describes cyclomatic complexity. Function
-`metricAvailabilities` explains metric-specific limitations. Other languages
-report unsupported; damaged functions retain empty metrics. Text displays both
-measurements. Warnings remain successful results on stdout (exit **0**).
+`analysis.metricAvailabilities` is the only availability list in CLI JSON and
+lists file-level availability for all three metrics. It does not guarantee that
+every function has every measurement: omitted anonymous parameter lists omit
+`parameterCount`, and damaged functions retain empty metrics with a function
+explanation. Other languages report unsupported. Text output and the analyzer
+library retain function-specific availability explanations. Warnings remain
+successful results on stdout (exit **0**).
+
+### C# function body line count
+
+Functions also report `metrics.functionLineCount`, counting physical lines with
+body code. Signatures, attributes, constructor initializers, outer function
+braces, blank lines, and comment-only lines are excluded. Nested block braces
+and occupied multiline literal rows count. Nested functions contribute their
+lines to the enclosing body's length and are also measured separately.
+
+The default target is **30**: 30 lines produce no finding; 31 or more emit a
+`maintainability.function-line-count` warning with conditional guidance to review
+responsibilities and consider extracting cohesive operations. This is a
+formatting-sensitive review guideline, not a correctness rule. Empty bodies
+count as zero; expression bodies measure only the expression.
+
+This uses policy `csharp-function-line-count-v1` and the existing executable
+function scope. Availability is reported alongside the existing metrics; other
+languages are unsupported and damaged functions have no guessed measurements.
+Text displays the measurement and warnings. Findings remain successful results
+on stdout (exit **0**). See the [full counting policy](docs/function-line-count.md).
 
 ### Using the analyzer library
 
@@ -140,7 +164,7 @@ ICodeAnalyzer analyzer = new TreeSitterCodeAnalyzer();
 var result = analyzer.Analyze("print('hello')", AnalysisLanguage.Python);
 ```
 
-Registration preserves an existing `ICodeAnalyzer` registration. The default service creates/disposes native resources per call; returned models do not retain native handles. Configure targets through `new TreeSitterCodeAnalyzer(new AnalyzerOptions { CyclomaticComplexityTarget = 5, ParameterCountTarget = 3 })`, or register an `AnalyzerOptions` instance with DI. Complexity targets must be positive; parameter-count targets may be zero or greater. Construction snapshots both targets, so the analyzer remains safe for concurrent calls. There is no CLI threshold override yet.
+Registration preserves an existing `ICodeAnalyzer` registration. The default service creates/disposes native resources per call; returned models do not retain native handles. Configure targets through `new TreeSitterCodeAnalyzer(new AnalyzerOptions { CyclomaticComplexityTarget = 5, ParameterCountTarget = 3, FunctionLineCountTarget = 30 })`, or register an `AnalyzerOptions` instance with DI. Complexity targets must be positive; parameter-count and function-line-count targets may be zero or greater. Construction snapshots all three targets, so the analyzer remains safe for concurrent calls. There is no CLI threshold override yet.
 
 ## Output and exit contract
 

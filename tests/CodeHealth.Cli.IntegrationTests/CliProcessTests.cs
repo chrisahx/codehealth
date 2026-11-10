@@ -160,7 +160,9 @@ public sealed class CliProcessTests
             AssertAnalysis(result, 1);
             using var document = JsonDocument.Parse(result.Output);
             var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
-            analysis.GetProperty("metricAvailability").GetProperty("status").GetString().ShouldBe("supported");
+            analysis.GetProperty("metricAvailabilities").EnumerateArray()
+                .Single(a => a.GetProperty("metric").GetString() == "cyclomaticComplexity")
+                .GetProperty("status").GetString().ShouldBe("supported");
             var function = analysis.GetProperty("functions")[0];
             function.GetProperty("metrics").GetProperty("cyclomaticComplexity").GetInt32().ShouldBe(6);
             function.GetProperty("findings")[0].GetProperty("ruleCode").GetString().ShouldBe("complexity.cyclomatic");
@@ -219,6 +221,54 @@ public sealed class CliProcessTests
         result.Output.ShouldNotContain("\u001b");
     }
 
+    [Theory]
+    [InlineData(false, 30)]
+    [InlineData(false, 31)]
+    [InlineData(true, 30)]
+    [InlineData(true, 31)]
+    public async Task Function_line_counts_from_stdin_or_files_warn_only_above_thirty(bool useFile, int count)
+    {
+        var source = "void M() {\n" + string.Join("\n", Enumerable.Repeat("F();", count)) + "\n}";
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, source);
+            var args = new List<string> { "analyze", "--language", "csharp", "--format", "json" };
+            if (useFile)
+                args.Add(path);
+            var result = await Run(args.ToArray(), useFile ? "ignored stdin" : source);
+            AssertAnalysis(result, 1);
+            using var document = JsonDocument.Parse(result.Output);
+            var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
+            analysis.GetProperty("metricAvailabilities").EnumerateArray()
+                .Single(a => a.GetProperty("metric").GetString() == "functionLineCount")
+                .GetProperty("policy").GetString().ShouldBe("csharp-function-line-count-v1");
+            var function = analysis.GetProperty("functions")[0];
+            function.GetProperty("metrics").GetProperty("functionLineCount").GetInt32().ShouldBe(count);
+            function.GetProperty("metrics").GetProperty("cyclomaticComplexity").GetInt32().ShouldBe(1);
+            function.GetProperty("metrics").GetProperty("parameterCount").GetInt32().ShouldBe(0);
+            function.GetProperty("findings").GetArrayLength().ShouldBe(count > 30 ? 1 : 0);
+            if (count > 30)
+                function.GetProperty("findings")[0].GetProperty("ruleCode").GetString().ShouldBe("maintainability.function-line-count");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Function_line_count_text_warnings_are_successful_results()
+    {
+        var source = "void M() {\n" + string.Join("\n", Enumerable.Repeat("F();", 31)) + "\n}";
+        var result = await Run(["analyze", "--language", "csharp"], source);
+        result.ExitCode.ShouldBe(0, result.Error);
+        result.Error.ShouldBeEmpty();
+        result.Output.ShouldContain("function body line count 31");
+        result.Output.ShouldContain("maintainability.function-line-count");
+        result.Output.ShouldNotContain("\u001b");
+    }
+
     [Fact]
     public async Task Unsupported_complexity_preserves_syntax_inspection()
     {
@@ -226,10 +276,15 @@ public sealed class CliProcessTests
         AssertAnalysis(result, 1);
         using var document = JsonDocument.Parse(result.Output);
         var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
-        analysis.GetProperty("metricAvailability").GetProperty("status").GetString().ShouldBe("unsupported");
+        analysis.GetProperty("metricAvailabilities").EnumerateArray()
+            .Single(a => a.GetProperty("metric").GetString() == "cyclomaticComplexity")
+            .GetProperty("status").GetString().ShouldBe("unsupported");
         analysis.GetProperty("functions").GetArrayLength().ShouldBe(0);
         analysis.GetProperty("metricAvailabilities").EnumerateArray()
             .Single(a => a.GetProperty("metric").GetString() == "parameterCount")
+            .GetProperty("status").GetString().ShouldBe("unsupported");
+        analysis.GetProperty("metricAvailabilities").EnumerateArray()
+            .Single(a => a.GetProperty("metric").GetString() == "functionLineCount")
             .GetProperty("status").GetString().ShouldBe("unsupported");
         analysis.GetProperty("syntaxTree").GetString()!.ShouldContain("function_definition");
     }
@@ -240,11 +295,18 @@ public sealed class CliProcessTests
         result.Error.ShouldBeEmpty();
         result.Output.ShouldNotContain("\u001b");
         using var document = JsonDocument.Parse(result.Output);
-        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
+        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(2);
         var results = document.RootElement.GetProperty("results");
         results.GetArrayLength().ShouldBe(count);
         foreach (var source in results.EnumerateArray())
-            source.GetProperty("analysis").GetProperty("syntaxTree").GetString().ShouldNotBeNullOrEmpty();
+        {
+            var analysis = source.GetProperty("analysis");
+            analysis.GetProperty("syntaxTree").GetString().ShouldNotBeNullOrEmpty();
+            analysis.TryGetProperty("metricAvailability", out _).ShouldBeFalse();
+            analysis.GetProperty("metricAvailabilities").GetArrayLength().ShouldBe(3);
+            foreach (var function in analysis.GetProperty("functions").EnumerateArray())
+                function.TryGetProperty("metricAvailabilities", out _).ShouldBeFalse();
+        }
     }
 
     private static void AssertError(ProcessResult result, int exitCode, string code)

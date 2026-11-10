@@ -18,13 +18,17 @@ public sealed class ComplexityOutputTests
         new ResultWriter(terminal).WriteResult(response, response.ToText(), OutputFormat.Json);
         terminal.Error.ToString().ShouldBeEmpty();
         using var document = JsonDocument.Parse(terminal.Output.ToString()!);
-        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
+        document.RootElement.GetProperty("schemaVersion").GetInt32().ShouldBe(2);
         var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
         analysis.GetProperty("syntaxTree").GetString()!.ShouldContain("method_declaration");
         analysis.GetProperty("hasErrors").GetBoolean().ShouldBeFalse();
         analysis.GetProperty("diagnostics").GetArrayLength().ShouldBe(0);
-        analysis.GetProperty("metricAvailability").GetProperty("status").GetString().ShouldBe("supported");
+        analysis.TryGetProperty("metricAvailability", out _).ShouldBeFalse();
+        analysis.GetProperty("metricAvailabilities").EnumerateArray()
+            .Single(a => a.GetProperty("metric").GetString() == "cyclomaticComplexity")
+            .GetProperty("status").GetString().ShouldBe("supported");
         var function = analysis.GetProperty("functions")[0];
+        function.TryGetProperty("metricAvailabilities", out _).ShouldBeFalse();
         function.GetProperty("name").GetString().ShouldBe("C.M");
         function.GetProperty("metrics").GetProperty("cyclomaticComplexity").GetInt32().ShouldBe(6);
         function.GetProperty("decisions").GetArrayLength().ShouldBe(5);
@@ -66,7 +70,10 @@ public sealed class ComplexityOutputTests
         new ResultWriter(terminal).WriteResult(response, response.ToText(), OutputFormat.Json);
         using var document = JsonDocument.Parse(terminal.Output.ToString()!);
         var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
-        analysis.GetProperty("metricAvailability").GetProperty("status").GetString().ShouldBe(status);
+        analysis.TryGetProperty("metricAvailability", out _).ShouldBeFalse();
+        analysis.GetProperty("metricAvailabilities").EnumerateArray()
+            .Single(a => a.GetProperty("metric").GetString() == "cyclomaticComplexity")
+            .GetProperty("status").GetString().ShouldBe(status);
         if (status == "incomplete")
         {
             var function = analysis.GetProperty("functions")[0];

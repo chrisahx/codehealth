@@ -9,6 +9,7 @@ public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
 {
     private readonly int complexityTarget;
     private readonly int parameterCountTarget;
+    private readonly int functionLineCountTarget;
 
     public TreeSitterCodeAnalyzer() : this(new AnalyzerOptions()) { }
 
@@ -20,8 +21,11 @@ public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
             throw new ArgumentOutOfRangeException(nameof(options));
         if (options.ParameterCountTarget < 0)
             throw new ArgumentOutOfRangeException(nameof(options));
+        if (options.FunctionLineCountTarget < 0)
+            throw new ArgumentOutOfRangeException(nameof(options));
         complexityTarget = options.CyclomaticComplexityTarget;
         parameterCountTarget = options.ParameterCountTarget;
+        functionLineCountTarget = options.FunctionLineCountTarget;
     }
 
     public AnalysisResult Analyze(string content, AnalysisLanguage language,
@@ -76,12 +80,16 @@ public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
             language != AnalysisLanguage.CSharp
                 ? "Parameter count is not implemented for this language."
                 : availability.Explanation);
+        var lineAvailability = CSharpFunctionLineCountRules.Availability(availability.Status,
+            language != AnalysisLanguage.CSharp
+                ? "Function line count is not implemented for this language."
+                : availability.Explanation);
         var functions = language == AnalysisLanguage.CSharp
-            ? CSharpFunctionDiscovery.Analyze(root, complexityTarget, parameterCountTarget, cancellationToken)
+            ? CSharpFunctionDiscovery.Analyze(root, complexityTarget, parameterCountTarget, functionLineCountTarget, cancellationToken)
             : Array.Empty<FunctionAnalysis>();
         cancellationToken.ThrowIfCancellationRequested();
         return new AnalysisResult(expression, root.HasError, diagnostics.AsReadOnly(), availability, functions,
-            Array.AsReadOnly(new[] { availability, parameterAvailability }));
+            Array.AsReadOnly(new[] { availability, parameterAvailability, lineAvailability }));
     }
 
     private static string ResolveGrammarLibrary(string grammarId)

@@ -38,8 +38,9 @@ Examples (function body -> complexity): `{}` -> 1; `if (a && b) F();` -> 3;
 
 ## Results and guidance
 
-`analysis.metricAvailability` has `status` (`supported`, `unsupported`, or
-`incomplete`), `metric: cyclomaticComplexity`, `policy`, and an optional
+The `cyclomaticComplexity` entry in `analysis.metricAvailabilities` has `status`
+(`supported`, `unsupported`, or `incomplete`), `metric: cyclomaticComplexity`,
+`policy`, and an optional
 `explanation`. Supported with `functions: []` means no executable units found.
 Unsupported languages retain syntax inspection, not a zero complexity.
 Any C# syntax error makes file availability incomplete: recovery can lose entire
@@ -47,10 +48,11 @@ function boundaries. Recognized damaged units have `status: incomplete`, an
 explanation, empty metrics and no findings; unaffected units are still measured.
 This is deliberately conservative, including errors inside nested functions.
 
-The additive `analysis.metricAvailabilities` lists this availability alongside
-other metrics, currently [parameter count](parameter-count.md). The singular
-`metricAvailability` retains its complexity meaning. Functions also have
-metric-specific `metricAvailabilities`; their existing `status` remains unchanged.
+CLI JSON has a single `analysis.metricAvailabilities` list for complexity,
+[parameter count](parameter-count.md), and [body line count](function-line-count.md).
+It has no singular availability or per-function availability lists. The analyzer
+library retains its singular complexity availability and per-function details
+for library consumers and text rendering; function `status` remains unchanged.
 
 Functions have `name`, `kind`, `start`, `end`, `status`, optional `explanation`,
 `metrics`, `decisions` (kind and range), and `findings`. Measurements are separate
@@ -67,6 +69,7 @@ paths, without claiming a score reduction. Guard clauses and named predicates
 may improve readability without lowering complexity; switching syntax alone
 does not guarantee improvement. Warnings remain successful results (exit 0).
 
-All these fields are additive under JSON schemaVersion 1. Consumers must tolerate
-unknown fields; removing/changing the meaning or type of existing contract fields
-requires a schema version change.
+Analysis JSON uses schema version 2, which removes version 1's singular and
+per-function availability fields. Error JSON remains version 1. Consumers must
+tolerate unknown additive fields; removing/changing the meaning or type of
+existing contract fields requires a schema version change.

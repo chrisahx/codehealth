@@ -16,8 +16,9 @@ arguments. It is syntax-based and currently supports C# only.
 - Both single-parameter and parenthesized lambda signatures are measured.
 - An anonymous method with an explicit empty list (`delegate() {}`) has count 0.
   An omitted list (`delegate {}`) requires semantic context to know its callable
-  signature: omit `parameterCount` and report per-function availability as
-  `unsupported` with an explanation, not a misleading zero.
+  signature: omit `parameterCount`, never report a misleading zero. The analyzer
+  library and CLI text report per-function availability as `unsupported` with an
+  explanation; CLI JSON only contains the file-level availability list.
 - Accessors (including expression-bodied properties/indexers) have zero explicitly
   declared function parameters. Implicit `value` parameters do not count. Indexer
   parameters belong to the indexer declaration, not its accessor units, and are
@@ -58,23 +59,25 @@ state or unrelated options bags just to lower the measurement.
 `analysis.functions[].metrics.parameterCount` is an integer alongside
 `cyclomaticComplexity`. Both metrics can produce findings on the same function.
 
-`analysis.metricAvailabilities` lists metric-specific availability with `metric`,
-`policy`, `status`, and optional `explanation`. The existing singular
-`analysis.metricAvailability` remains the cyclomatic-complexity availability,
-with its existing meaning and fields. `functions[].metricAvailabilities` gives
-per-function details, including the omitted-anonymous-list case. Existing
-function `status`/`explanation` semantics remain tied to conservative syntax
-recovery, not to whether every metric is supported.
+CLI JSON has one `analysis.metricAvailabilities` list with `metric`, `policy`,
+`status`, and optional `explanation`. It describes file-level availability, not a
+guarantee of every measurement on every function. The singular availability and
+per-function lists are omitted from CLI JSON. The analyzer library retains both
+for consumers and text rendering, including omitted-anonymous-list explanations.
+Existing function `status`/`explanation` semantics remain tied to conservative
+syntax recovery, not to whether every metric is supported.
 
 Other languages report `unsupported`, not zero. Supported C# with no executable
 functions has `functions: []`. Syntax recovery makes file availability
 `incomplete`, since boundaries may have been lost. Recognized damaged functions
-have empty metrics and no findings for either metric; unaffected functions remain
+have empty metrics and no metric findings; unaffected functions remain
 measurable. A healthy signature inside a damaged function is not counted in this
 initial conservative policy.
 
 Text includes both metric availability summaries and per-function measurements,
 findings and suggestions. Findings stay on stdout and return exit **0**.
-All additions retain JSON `schemaVersion: 1`; consumers must ignore unknown fields.
+Analysis JSON uses `schemaVersion: 2`, removing version 1's singular and
+per-function availability fields; errors retain version 1. Consumers must ignore
+unknown additive fields.
 Positions retain zero-based rows, UTF-16 columns and exclusive ends. No source
 input, syntax tree, or complexity counting rules change.

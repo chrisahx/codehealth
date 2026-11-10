@@ -7,7 +7,7 @@ public sealed record SourceAnalysis(string Source, string Language, AnalysisResu
 
 public sealed record AnalysisResponse(IReadOnlyList<SourceAnalysis> Results)
 {
-    public int SchemaVersion => 1;
+    public int SchemaVersion => 2;
 
     public string ToText()
     {
@@ -20,7 +20,12 @@ public sealed record AnalysisResponse(IReadOnlyList<SourceAnalysis> Results)
                 text.AppendLine($"  {(diagnostic.IsMissing ? "MISSING" : "ERROR")} {diagnostic.NodeType} at {diagnostic.Start.Row}:{diagnostic.Start.Column}-{diagnostic.End.Row}:{diagnostic.End.Column} (zero-based UTF-16)");
             foreach (var availability in result.Analysis.MetricAvailabilities)
             {
-                var label = availability.Metric == "parameterCount" ? "Parameter count" : "Cyclomatic complexity";
+                var label = availability.Metric switch
+                {
+                    "parameterCount" => "Parameter count",
+                    "functionLineCount" => "Function body line count",
+                    _ => "Cyclomatic complexity"
+                };
                 text.AppendLine($"{label}: {availability.Status}. {availability.Explanation}".TrimEnd());
             }
             foreach (var function in result.Analysis.Functions)
@@ -31,6 +36,10 @@ public sealed record AnalysisResponse(IReadOnlyList<SourceAnalysis> Results)
                     measurement += $", parameter count {parameterCount}";
                 else if (function.MetricAvailabilities?.FirstOrDefault(a => a.Metric == "parameterCount") is { } parameterAvailability)
                     measurement += $", parameter count {parameterAvailability.Status}: {parameterAvailability.Explanation}";
+                if (function.Metrics.TryGetValue("functionLineCount", out var lineCount))
+                    measurement += $", function body line count {lineCount}";
+                else if (function.MetricAvailabilities?.FirstOrDefault(a => a.Metric == "functionLineCount") is { } lineAvailability)
+                    measurement += $", function body line count {lineAvailability.Status}: {lineAvailability.Explanation}";
                 text.AppendLine($"  {function.Name} ({function.Kind}) at {function.Start.Row}:{function.Start.Column}-{function.End.Row}:{function.End.Column} (zero-based UTF-16): {measurement}");
                 foreach (var finding in function.Findings)
                 {
