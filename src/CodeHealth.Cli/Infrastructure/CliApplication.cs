@@ -26,6 +26,7 @@ public static class CliApplication
             services.AddSingleton<IResultWriter>(output);
             services.AddSingleton<IInputFileSystem, InputFileSystem>();
             services.AddSingleton<IInputResolver, InputResolver>();
+            services.AddSingleton<IReferenceResolver, ReferenceResolver>();
             services.AddCodeHealthAnalyzer();
 
             var app = new CommandApp(new TypeRegistrar(services));

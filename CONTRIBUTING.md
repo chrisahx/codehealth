@@ -36,7 +36,10 @@ C# function discovery, node counting rules, and conservative refactoring pattern
 live in `CodeHealth.Analyzer/Languages/CSharp`. Shared aggregation and threshold
 guidance live in `Metrics/CyclomaticComplexity`, `Metrics/ParameterCount`, and
 `Metrics/FunctionLineCount`; managed reusable finding and
-suggestion contracts live in `Models`. Do not put grammar node names in renderers
+suggestion contracts live in `Models`. Duplication token extraction lives in
+`Languages/CSharp`, with shared matching in `Metrics/Duplication` and managed
+report contracts in `Models`; see [the duplication policy](docs/duplication.md).
+Do not put grammar node names in renderers
 or shared calculators, and do not add a speculative plugin framework.
 
 The [complexity counting policy](docs/cyclomatic-complexity.md),
@@ -67,6 +70,38 @@ warning exits. Analysis JSON uses schema version 2; errors retain version 1.
 Additive fields are allowed; removing fields or changing existing field meanings
 or types requires versioning. Keep CLI serialization policy in Output, not in
 analyzer models.
+
+### Duplication workflow
+
+Single-source analysis extracts managed duplication tokens before disposing the
+native tree. `DuplicationAnalyzer.Compare` accepts unique source identities and
+separate target/reference roles; it performs no I/O. Preserve the existing
+`ICodeAnalyzer` API and register the matcher through `AddCodeHealthAnalyzer()`.
+
+The CLI runs comparisons for supplied targets automatically. `--compare-against`
+accepts a reference file or recursively discovered C# directory. Discovery belongs
+in Input through `IReferenceResolver`/`IInputFileSystem`; commands only orchestrate.
+References must not become normal result entries. Normalize/deduplicate paths,
+exclude documented build/generated/link entries during directory discovery, and
+fail on access errors without partial success output. `.gitignore` support is not
+implemented. Unsupported reference-scan languages are argument errors.
+
+Keep token-policy tests in the analyzer suite, discovery/orchestration/rendering
+in CLI unit tests, and both comparison scopes in process tests. Cover thresholds,
+self-match exclusion, nested functions, recovery, unique-line aggregation, and
+search-budget incompleteness. Preserve shifted same-segment matches, but charge
+extension, line checks, sequence-key allocation and containment against the
+snapshotted work limits; candidate counts alone do not bound repetitive inputs.
+Include default-options repetitive-input performance tests, not only reduced-budget
+stress fixtures. The additive run-level `duplication` report and
+fourth per-source availability entry retain analysis schema version 2. Function
+metric availability remains unchanged; internal token snapshots are not serialized.
+After comparison, use `DuplicationFindings.Apply` in the analyzer library to create
+enriched target snapshots: occurrence-level warnings belong to the innermost
+containing function, with `groupId` linking shared evidence. Unowned occurrences
+fall back to `analysis.findings`. Preserve unrelated findings, avoid mutating
+original/reference snapshots, and replace stale duplication findings on reapplication.
+Render warnings with other findings, not again in the shared-group text section.
 
 ## Error and terminal boundaries
 

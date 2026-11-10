@@ -16,7 +16,9 @@ public sealed class AnalyzeCommandTests
     private readonly IInputFileSystem files = Substitute.For<IInputFileSystem>();
     private readonly ICodeAnalyzer analyzer = Substitute.For<ICodeAnalyzer>();
 
-    private AnalyzeCommand Command => new(input, output, files, analyzer);
+    private readonly IReferenceResolver references = Substitute.For<IReferenceResolver>();
+
+    private AnalyzeCommand Command => new(input, output, files, analyzer, references, new());
 
     [Theory]
     [InlineData(null)]
@@ -65,6 +67,30 @@ public sealed class AnalyzeCommandTests
         var settings = new AnalyzeSettings { Language = "csharp", FormatName = "json", Files = ["one.cs"] };
         (await Command.ExecuteAsync(null!, settings, default)).ShouldBe(2);
         output.Received().WriteErrors(Arg.Is<IReadOnlyList<Error>>(e => e[0].Code == "input.empty"), OutputFormat.Json);
+    }
+
+    [Fact]
+    public async Task Unsupported_reference_language_is_rejected_before_io()
+    {
+        output.WriteErrors(Arg.Any<IReadOnlyList<Error>>(), OutputFormat.Json).Returns(2);
+        var settings = new AnalyzeSettings { Language = "python", CompareAgainst = "refs", FormatName = "json" };
+        (await Command.ExecuteAsync(null!, settings, default)).ShouldBe(2);
+        await input.DidNotReceiveWithAnyArgs().ResolveAsync(default!, default);
+        references.DidNotReceiveWithAnyArgs().Resolve(default!, default);
+    }
+
+    [Fact]
+    public async Task Reference_read_failure_does_not_emit_partial_results()
+    {
+        input.ResolveAsync(Arg.Any<InputRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ErrorOrFactory.From<IReadOnlyList<InputSource>>([new StandardInputSource("class C {}")]));
+        references.Resolve("refs", default).Returns(ErrorOrFactory.From<IReadOnlyList<string>>(["gone.cs"]));
+        analyzer.Analyze(Arg.Any<string>(), AnalysisLanguage.CSharp, default).Returns(new AnalysisResult("tree", false, []));
+        files.OpenText("gone.cs").Returns(_ => throw new UnauthorizedAccessException());
+        output.WriteErrors(Arg.Any<IReadOnlyList<Error>>(), OutputFormat.Json).Returns(3);
+        var settings = new AnalyzeSettings { Language = "csharp", CompareAgainst = "refs", FormatName = "json" };
+        (await Command.ExecuteAsync(null!, settings, default)).ShouldBe(3);
+        output.DidNotReceiveWithAnyArgs().WriteResult(default(AnalysisResponse)!, default!, default);
     }
 
     [Fact]

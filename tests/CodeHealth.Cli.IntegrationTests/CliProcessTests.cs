@@ -247,9 +247,9 @@ public sealed class CliProcessTests
             function.GetProperty("metrics").GetProperty("functionLineCount").GetInt32().ShouldBe(count);
             function.GetProperty("metrics").GetProperty("cyclomaticComplexity").GetInt32().ShouldBe(1);
             function.GetProperty("metrics").GetProperty("parameterCount").GetInt32().ShouldBe(0);
-            function.GetProperty("findings").GetArrayLength().ShouldBe(count > 30 ? 1 : 0);
-            if (count > 30)
-                function.GetProperty("findings")[0].GetProperty("ruleCode").GetString().ShouldBe("maintainability.function-line-count");
+            var lineFindings = function.GetProperty("findings").EnumerateArray()
+                .Where(f => f.GetProperty("ruleCode").GetString() == "maintainability.function-line-count").ToArray();
+            lineFindings.Length.ShouldBe(count > 30 ? 1 : 0);
         }
         finally
         {
@@ -289,6 +289,186 @@ public sealed class CliProcessTests
         analysis.GetProperty("syntaxTree").GetString()!.ShouldContain("function_definition");
     }
 
+    private static string DuplicateSource => "class C { void M() {\n" + string.Join("\n",
+        Enumerable.Range(0, 6).Select(i => $"sink.Write(item{i}, value{i});")) + "\n} }";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Duplication_compares_targets_against_a_reference_file_or_directory(bool directoryScope)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"codehealth-duplicates-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var target = Path.Combine(directory, "target.cs");
+            var reference = Path.Combine(directory, "reference.txt");
+            var references = Path.Combine(directory, "references");
+            Directory.CreateDirectory(references);
+            var nested = Path.Combine(references, "nested");
+            Directory.CreateDirectory(nested);
+            await File.WriteAllTextAsync(target, DuplicateSource);
+            await File.WriteAllTextAsync(reference, DuplicateSource);
+            var discovered = Path.Combine(nested, "existing.cs");
+            await File.WriteAllTextAsync(discovered, DuplicateSource);
+            Directory.CreateDirectory(Path.Combine(references, "obj"));
+            await File.WriteAllTextAsync(Path.Combine(references, "obj", "ignored.cs"), DuplicateSource);
+            await File.WriteAllTextAsync(Path.Combine(references, "ignored.g.cs"), DuplicateSource);
+            var result = await Run(["analyze", target, "--compare-against", directoryScope ? references : reference,
+                "--language", "csharp", "--format", "json"]);
+            AssertAnalysis(result, 1);
+            using var document = JsonDocument.Parse(result.Output);
+            var duplication = document.RootElement.GetProperty("duplication");
+            duplication.GetProperty("availability").GetProperty("status").GetString().ShouldBe("supported");
+            var group = duplication.GetProperty("groups").EnumerateArray().ShouldHaveSingleItem();
+            var targetFunction = document.RootElement.GetProperty("results")[0].GetProperty("analysis").GetProperty("functions")[0];
+            var finding = targetFunction.GetProperty("findings").EnumerateArray().ShouldHaveSingleItem();
+            finding.GetProperty("ruleCode").GetString().ShouldBe("maintainability.duplication");
+            finding.GetProperty("groupId").GetString().ShouldBe(group.GetProperty("id").GetString());
+            finding.GetProperty("suggestions").GetArrayLength().ShouldBe(1);
+            var occurrences = group.GetProperty("occurrences").EnumerateArray().ToArray();
+            occurrences.Length.ShouldBe(2);
+            occurrences.Single(o => !o.GetProperty("isTarget").GetBoolean()).GetProperty("source").GetString()
+                .ShouldBe(directoryScope ? discovered : reference);
+            duplication.GetProperty("targets").EnumerateArray().ShouldHaveSingleItem().GetProperty("percentage").GetDouble().ShouldBe(100);
+            if (!directoryScope)
+            {
+                var targetsOnly = await Run(["analyze", target, reference, "--language", "csharp", "--format", "json"]);
+                AssertAnalysis(targetsOnly, 2);
+                using var targetDocument = JsonDocument.Parse(targetsOnly.Output);
+                targetDocument.RootElement.GetProperty("duplication").GetProperty("groups").GetArrayLength().ShouldBe(1);
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Duplicate_targets_and_reference_overlap_do_not_create_self_matches()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, DuplicateSource);
+            var result = await Run(["analyze", path, path, "--compare-against", path, "--language", "csharp", "--format", "json"]);
+            AssertAnalysis(result, 1);
+            using var document = JsonDocument.Parse(result.Output);
+            document.RootElement.GetProperty("duplication").GetProperty("groups").GetArrayLength().ShouldBe(0);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Manifest_and_stdin_targets_can_compare_against_a_reference_file()
+    {
+        var path = Path.GetTempFileName();
+        var target = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, DuplicateSource);
+            await File.WriteAllTextAsync(target, DuplicateSource);
+            foreach (var manifest in new[] { false, true })
+            {
+                string[] args = manifest
+                    ? ["analyze", "--files-from", "-", "--compare-against", path, "--language", "csharp", "--format", "json"]
+                    : ["analyze", "--compare-against", path, "--language", "csharp", "--format", "json"];
+                var result = await Run(args, manifest ? target + "\n" : DuplicateSource);
+                AssertAnalysis(result, 1);
+                using var document = JsonDocument.Parse(result.Output);
+                document.RootElement.GetProperty("duplication").GetProperty("groups").GetArrayLength().ShouldBe(1);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(target);
+        }
+    }
+
+    [Fact]
+    public async Task Duplication_runs_by_default_and_text_reports_locations()
+    {
+        var source = DuplicateSource.Replace("void M()", "void First()")
+            .Replace("\n} }", "\n} void Second() {\n" + string.Join("\n", Enumerable.Range(0, 6).Select(i => $"sink.Write(item{i}, value{i});")) + "\n} }");
+        var json = await Run(["analyze", "--language", "csharp", "--format", "json"], source);
+        AssertAnalysis(json, 1);
+        using var document = JsonDocument.Parse(json.Output);
+        var group = document.RootElement.GetProperty("duplication").GetProperty("groups").EnumerateArray().ShouldHaveSingleItem();
+        var functions = document.RootElement.GetProperty("results")[0].GetProperty("analysis").GetProperty("functions");
+        functions.GetArrayLength().ShouldBe(2);
+        foreach (var function in functions.EnumerateArray())
+        {
+            var finding = function.GetProperty("findings").EnumerateArray().ShouldHaveSingleItem();
+            finding.GetProperty("ruleCode").GetString().ShouldBe("maintainability.duplication");
+            finding.GetProperty("severity").GetString().ShouldBe("warning");
+            finding.GetProperty("groupId").GetString().ShouldBe(group.GetProperty("id").GetString());
+            finding.TryGetProperty("target", out _).ShouldBeFalse();
+        }
+        var text = await Run(["analyze", "--language", "csharp"], source);
+        text.ExitCode.ShouldBe(0);
+        text.Error.ShouldBeEmpty();
+        text.Output.Split("warning maintainability.duplication").Length.ShouldBe(3); // One warning per function.
+        text.Output.ShouldContain("Duplicate group duplication-1");
+        text.Output.ShouldContain("target stdin at");
+        text.Output.ShouldNotContain("\u001b");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Same_segment_periodic_duplication_keeps_shifted_occurrences(bool mixedLineLayout)
+    {
+        var statements = Enumerable.Range(0, 6).Select(i => $"await sink.Write(item{i}, value{i});").ToArray();
+        var body = mixedLineLayout
+            ? string.Join(" ", statements) + "\n" + string.Join("\n", statements.Concat(statements.Take(5)))
+            : string.Join("\n", statements.Concat(statements).Concat(statements.Take(1)));
+        var source = "class C { async Task M() {\n" + body + "\n} }";
+        var result = await Run(["analyze", "--language", "csharp", "--format", "json"], source);
+        AssertAnalysis(result, 1);
+        using var document = JsonDocument.Parse(result.Output);
+        var analysis = document.RootElement.GetProperty("results")[0].GetProperty("analysis");
+        analysis.GetProperty("hasErrors").GetBoolean().ShouldBeFalse();
+        var report = document.RootElement.GetProperty("duplication");
+        report.GetProperty("availability").GetProperty("status").GetString().ShouldBe("supported");
+        report.GetProperty("groups").GetArrayLength().ShouldBeGreaterThan(0);
+        var summary = report.GetProperty("targets")[0];
+        summary.GetProperty("eligibleLines").GetInt32().ShouldBe(mixedLineLayout ? 12 : 13);
+        summary.GetProperty("duplicatedLines").GetInt32().ShouldBe(mixedLineLayout ? 12 : 13);
+        summary.GetProperty("percentage").GetDouble().ShouldBe(100);
+        analysis.GetProperty("functions")[0].GetProperty("findings").EnumerateArray()
+            .ShouldContain(f => f.GetProperty("ruleCode").GetString() == "maintainability.duplication");
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(500)]
+    public async Task Default_duplication_work_budget_keeps_repetitive_cli_inputs_responsive(int statements)
+    {
+        var source = "class C { void M() {\n" + string.Join("\n", Enumerable.Repeat("sink.Write(value);", statements)) + "\n} }";
+        var result = await Run(["analyze", "--language", "csharp", "--format", "json"], source, TimeSpan.FromSeconds(10));
+        AssertAnalysis(result, 1);
+        using var document = JsonDocument.Parse(result.Output);
+        var report = document.RootElement.GetProperty("duplication");
+        report.GetProperty("availability").GetProperty("status").GetString().ShouldBe("incomplete");
+        report.GetProperty("availability").GetProperty("explanation").GetString()!.ShouldContain("work limit");
+        report.GetProperty("targets")[0].GetProperty("availability").GetProperty("status").GetString().ShouldBe("incomplete");
+        var function = document.RootElement.GetProperty("results")[0].GetProperty("analysis").GetProperty("functions")[0];
+        function.GetProperty("metrics").GetProperty("functionLineCount").GetInt32().ShouldBe(statements);
+    }
+
+    [Fact]
+    public async Task Reference_input_errors_keep_the_json_error_contract()
+    {
+        AssertError(await Run(["analyze", "--language", "csharp", "--compare-against", "--format", "json"]), 2, "arguments.invalid");
+        AssertError(await Run(["analyze", "--language", "python", "--compare-against", ".", "--format", "json"], "pass"), 2, "arguments.invalid");
+        AssertError(await Run(["analyze", "--language", "csharp", "--compare-against", $"missing-{Guid.NewGuid():N}", "--format", "json"], DuplicateSource), 3, "input.file_not_found");
+    }
+
     private static void AssertAnalysis(ProcessResult result, int count)
     {
         result.ExitCode.ShouldBe(0, result.Error);
@@ -303,7 +483,8 @@ public sealed class CliProcessTests
             var analysis = source.GetProperty("analysis");
             analysis.GetProperty("syntaxTree").GetString().ShouldNotBeNullOrEmpty();
             analysis.TryGetProperty("metricAvailability", out _).ShouldBeFalse();
-            analysis.GetProperty("metricAvailabilities").GetArrayLength().ShouldBe(3);
+            analysis.TryGetProperty("duplicationSnapshot", out _).ShouldBeFalse();
+            analysis.GetProperty("metricAvailabilities").GetArrayLength().ShouldBe(4);
             foreach (var function in analysis.GetProperty("functions").EnumerateArray())
                 function.TryGetProperty("metricAvailabilities", out _).ShouldBeFalse();
         }
@@ -319,9 +500,9 @@ public sealed class CliProcessTests
         document.RootElement.GetProperty("errors")[0].GetProperty("code").GetString().ShouldBe(code);
     }
 
-    private static async Task<ProcessResult> Run(string[] arguments, string input = "")
+    private static async Task<ProcessResult> Run(string[] arguments, string input = "", TimeSpan? executionTimeout = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(executionTimeout ?? TimeSpan.FromSeconds(20));
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             RedirectStandardInput = true,

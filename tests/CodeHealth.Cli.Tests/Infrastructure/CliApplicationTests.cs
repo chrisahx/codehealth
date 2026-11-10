@@ -20,6 +20,9 @@ public sealed class CliApplicationTests
         OutputFormatDetection.Detect(["--", "--format", "json"]).ShouldBe(OutputFormat.Text);
         OutputFormatDetection.Detect(["--files-from=--format=json"]).ShouldBe(OutputFormat.Text);
         OutputFormatDetection.Detect(["--language=--format=json"]).ShouldBe(OutputFormat.Text);
+        OutputFormatDetection.Detect(["--compare-against=--format=json"]).ShouldBe(OutputFormat.Text);
+        OutputFormatDetection.Detect(["--compare-against", "json", "--format", "text"]).ShouldBe(OutputFormat.Text);
+        OutputFormatDetection.Detect(["--compare-against", "refs", "--format", "json"]).ShouldBe(OutputFormat.Json);
         OutputFormatDetection.Detect(["--language", "json", "--format", "text"]).ShouldBe(OutputFormat.Text);
         OutputFormatDetection.Detect(["--language", "python", "--format", "json"]).ShouldBe(OutputFormat.Json);
     }

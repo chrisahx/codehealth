@@ -16,4 +16,8 @@ public sealed class AnalyzeSettings : CliSettings
     [CommandOption("--files-from <PATH>")]
     [Description("Read newline-delimited file paths from PATH, or from stdin with '-'.")]
     public string? FilesFrom { get; set; }
+
+    [CommandOption("--compare-against <PATH>")]
+    [Description("Compare target code against a reference file or directory (C# only). Directories discover .cs files recursively, excluding build output and generated filenames.")]
+    public string? CompareAgainst { get; set; }
 }

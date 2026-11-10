@@ -1,4 +1,5 @@
 using CodeHealth.Analyzer;
+using CodeHealth.Analyzer.Metrics.Duplication;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,7 @@ public static class ServiceCollectionExtensions
         if (services is null)
             throw new ArgumentNullException(nameof(services));
         services.TryAddSingleton<ICodeAnalyzer, TreeSitterCodeAnalyzer>();
+        services.TryAddSingleton<DuplicationAnalyzer>();
         return services;
     }
 }

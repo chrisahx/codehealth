@@ -16,6 +16,7 @@ public sealed class CliArgumentsTests
     [InlineData("--files-from")]
     [InlineData("--format")]
     [InlineData("--language")]
+    [InlineData("--compare-against")]
     public void Missing_option_values_return_usage_errors(string option)
     {
         CliArguments.Normalize(["analyze", option]).FirstError.Code.ShouldBe("arguments.invalid");
@@ -26,6 +27,11 @@ public sealed class CliArgumentsTests
     public void Arguments_after_separator_are_not_modified() =>
         CliArguments.Normalize(["analyze", "--", "--format", "json"]).Value
             .ShouldBe(["analyze", "--", "--format", "json"]);
+
+    [Fact]
+    public void Reference_path_values_are_attached() =>
+        CliArguments.Normalize(["analyze", "--compare-against", "ref.cs", "--format", "json"]).Value
+            .ShouldBe(["analyze", "--compare-against=ref.cs", "--format=json"]);
 
     [Fact]
     public void Already_attached_values_are_preserved() =>

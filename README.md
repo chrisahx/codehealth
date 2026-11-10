@@ -1,6 +1,6 @@
 # CodeHealth
 
-An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity, parameter count, and body line count, recommending refactorings above default targets of **5**, **3**, and **30**, respectively. Overall health scores and semantic analysis are not implemented.
+An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity, parameter count, and body line count, recommending refactorings above default targets of **5**, **3**, and **30**, respectively. C# analysis also detects exact token-based code duplication within and across supplied inputs, with optional comparison against an existing file or codebase. Overall health scores and semantic analysis are not implemented.
 
 ## Requirements and development
 
@@ -121,7 +121,7 @@ count, never a guessed zero. See the [full counting policy](docs/parameter-count
 for details and recovery rules.
 
 `analysis.metricAvailabilities` is the only availability list in CLI JSON and
-lists file-level availability for all three metrics. It does not guarantee that
+lists file-level availability for all four metrics (including duplication token extraction). It does not guarantee that
 every function has every measurement: omitted anonymous parameter lists omit
 `parameterCount`, and damaged functions retain empty metrics with a function
 explanation. Other languages report unsupported. Text output and the analyzer
@@ -147,6 +147,45 @@ function scope. Availability is reported alongside the existing metrics; other
 languages are unsupported and damaged functions have no guessed measurements.
 Text displays the measurement and warnings. Findings remain successful results
 on stdout (exit **0**). See the [full counting policy](docs/function-line-count.md).
+
+### C# duplicated code
+
+Duplication runs automatically within and between supplied targets. Matches require
+at least **50 identical tokens** spanning **5 code-bearing lines** per occurrence.
+Comments and external formatting are ignored; identifiers and literals remain
+significant. Nested functions are checked separately. This is exact syntax matching,
+not detection of renamed or approximately similar code.
+
+Use `--compare-against <PATH>` to evaluate targets against a reference file or directory:
+
+```sh
+codehealth analyze NewService.cs --compare-against ExistingService.cs --language csharp
+codehealth analyze NewService.cs --compare-against ./src --language csharp --format json
+```
+
+Only targets receive normal analysis results. References provide duplicate locations;
+unrelated reference-to-reference matches are not reported. Explicit reference files
+have no extension check. Directories discover `.cs` files recursively, excluding
+`.git`, `bin`, `obj`, discovered symlinks and generated filenames (`.g.cs`, `.g.i.cs`,
+`.generated.cs`, `.designer.cs`). `.gitignore` is not read. No repository is scanned
+unless requested, and no previous-run index is consulted.
+
+JSON adds a top-level `duplication` report with availability, groups/occurrences,
+and target-only summaries. Affected target functions also receive
+`maintainability.duplication` warnings in their `findings`, with an occurrence
+location, refactoring suggestions, and `groupId` linking to the shared group.
+Top-level code uses its top-level function; unmatched function ownership falls
+back to source-level `analysis.findings`. Reference files do not receive warnings.
+Percentages count unique duplicated target code-bearing
+lines divided by eligible target lines. Unsupported or empty measurements omit
+unavailable values rather than guessing. Syntax recovery or the candidate/search-work
+budgets can make comparison coverage incomplete. Work limits cover token extension,
+line checks, sequence-key construction and group containment, keeping repetitive
+inputs from causing unbounded repeated matching work. Findings remain exit **0**;
+unreadable references fail with exit **3** and no partial result.
+See the [full policy, discovery rules, and library API](docs/duplication.md).
+For a runnable demonstration, analyze
+`src/CodeHealth.Analyzer/Examples/BadDuplicationExample.cs`.
 
 ### Using the analyzer library
 

@@ -4,10 +4,13 @@ namespace CodeHealth.Analyzer;
 public sealed class AnalysisResult(string syntaxTree,
     bool hasErrors, IReadOnlyList<SyntaxDiagnostic> diagnostics,
     MetricAvailability? metricAvailability, IReadOnlyList<FunctionAnalysis>? functions,
-    IReadOnlyList<MetricAvailability>? metricAvailabilities = null)
+    IReadOnlyList<MetricAvailability>? metricAvailabilities = null,
+    IReadOnlyList<MetricFinding>? findings = null)
 {
     public AnalysisResult(string syntaxTree, bool hasErrors, IReadOnlyList<SyntaxDiagnostic> diagnostics)
         : this(syntaxTree, hasErrors, diagnostics, null, null) { }
+
+    internal DuplicationSnapshot? DuplicationSnapshot { get; set; }
 
     public MetricAvailability MetricAvailability { get; } = metricAvailability
         ?? new MetricAvailability("unsupported", "Complexity measurement was not supplied by this analyzer.");
@@ -15,6 +18,7 @@ public sealed class AnalysisResult(string syntaxTree,
         ?? Array.AsReadOnly(new[] { metricAvailability
             ?? new MetricAvailability("unsupported", "Complexity measurement was not supplied by this analyzer.") });
     public IReadOnlyList<FunctionAnalysis> Functions { get; } = functions ?? Array.Empty<FunctionAnalysis>();
+    public IReadOnlyList<MetricFinding> Findings { get; } = findings ?? Array.Empty<MetricFinding>();
     public string SyntaxTree { get; } = syntaxTree;
     public bool HasErrors { get; } = hasErrors;
     public IReadOnlyList<SyntaxDiagnostic> Diagnostics { get; } = diagnostics;

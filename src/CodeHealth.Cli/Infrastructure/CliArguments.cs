@@ -16,7 +16,7 @@ public static class CliArguments
                 normalized.AddRange(args.Skip(index));
                 break;
             }
-            if (argument is "--files-from" or "--format" or "--language")
+            if (argument is "--files-from" or "--format" or "--language" or "--compare-against")
             {
                 if (index + 1 >= args.Count || args[index + 1].StartsWith("--", StringComparison.Ordinal))
                     return CliErrors.Arguments($"Option '{argument}' requires a value.");

@@ -88,8 +88,17 @@ public sealed class TreeSitterCodeAnalyzer : ICodeAnalyzer
             ? CSharpFunctionDiscovery.Analyze(root, complexityTarget, parameterCountTarget, functionLineCountTarget, cancellationToken)
             : Array.Empty<FunctionAnalysis>();
         cancellationToken.ThrowIfCancellationRequested();
+        var duplicationAvailability = CSharpDuplicationExtractor.Availability(availability.Status,
+            language != AnalysisLanguage.CSharp
+                ? "Duplication is not implemented for this language."
+                : availability.Explanation);
+        var snapshot = language == AnalysisLanguage.CSharp
+            ? CSharpDuplicationExtractor.Extract(root, cancellationToken) : null;
         return new AnalysisResult(expression, root.HasError, diagnostics.AsReadOnly(), availability, functions,
-            Array.AsReadOnly(new[] { availability, parameterAvailability, lineAvailability }));
+            Array.AsReadOnly(new[] { availability, parameterAvailability, lineAvailability, duplicationAvailability }))
+        {
+            DuplicationSnapshot = snapshot
+        };
     }
 
     private static string ResolveGrammarLibrary(string grammarId)

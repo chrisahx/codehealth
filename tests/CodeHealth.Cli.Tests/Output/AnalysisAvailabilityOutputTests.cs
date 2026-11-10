@@ -27,7 +27,7 @@ public sealed class AnalysisAvailabilityOutputTests
         analysis.TryGetProperty("metricAvailability", out _).ShouldBeFalse();
         var availabilities = analysis.GetProperty("metricAvailabilities").EnumerateArray().ToArray();
         availabilities.Select(a => a.GetProperty("metric").GetString()).ShouldBe([
-            "cyclomaticComplexity", "parameterCount", "functionLineCount"]);
+            "cyclomaticComplexity", "parameterCount", "functionLineCount", "duplication"]);
         availabilities.ShouldAllBe(a => a.GetProperty("status").GetString() == status);
         foreach (var function in analysis.GetProperty("functions").EnumerateArray())
         {
@@ -37,7 +37,7 @@ public sealed class AnalysisAvailabilityOutputTests
             function.TryGetProperty("findings", out _).ShouldBeTrue();
         }
         result.MetricAvailability.Status.ShouldBe(status);
-        result.MetricAvailabilities.Count.ShouldBe(3);
+        result.MetricAvailabilities.Count.ShouldBe(4);
         result.Functions.ShouldAllBe(f => f.MetricAvailabilities != null && f.MetricAvailabilities.Count == 3);
     }
 
