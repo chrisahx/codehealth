@@ -2,6 +2,30 @@
 
 An agent-friendly code health analyzer. `analyze` inspects source syntax using an explicitly selected Tree-sitter grammar and returns a syntax tree plus error/missing-node locations. For C#, it also measures function cyclomatic complexity, parameter count, and body line count, recommending refactorings above default targets of **5**, **3**, and **30**, respectively. C# analysis also detects exact token-based code duplication within and across supplied inputs, with optional comparison against an existing file or codebase. Overall health scores and semantic analysis are not implemented.
 
+## Install or update (Linux and macOS)
+
+Download and inspect the installer, then run it with Bash:
+
+```sh
+curl -fsSL https://git.hoejsager.com/chrisahx/code-health-analyzer/raw/branch/main/install.sh -o install.sh
+bash install.sh
+```
+
+It installs the latest stable release to `~/.local/bin/codehealth`; rerun it to
+update. Linux and macOS on x64 and ARM64 are supported. Add `~/.local/bin` to
+your `PATH` if needed. No sudo or .NET installation is required.
+
+```sh
+bash install.sh --version v1.2.3              # Pin a release (or prerelease tag).
+bash install.sh --install-dir "$HOME/bin"   # Choose another writable directory.
+```
+
+The installer requires Bash, curl, tar, and `sha256sum` (Linux) or `shasum`
+(macOS). It verifies the archive against the release's `SHA256SUMS` before
+replacing an existing installation. These checksums detect corruption, not a
+compromised release server. A published release must exist before installation
+can succeed. Other platforms can download archives from the repository's releases.
+
 ## Requirements and development
 
 - .NET SDK 10.0.401 (pinned in `global.json`, with patch roll-forward).

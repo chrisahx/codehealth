@@ -44,7 +44,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Tests have finished; their copied CLI/native assets are no longer needed.
+          clean_build_outputs() {
+            find src tests -type d \( -name bin -o -name obj \) -prune -exec rm -rf -- {} +
+          }
+          clean_build_outputs
           mkdir -p dist/release
+          df -h .
+          df -i .
           for rid in linux-x64 linux-arm64 win-x64 win-arm64 osx-x64 osx-arm64; do
             output="artifacts/release/$rid"
             dotnet publish src/CodeHealth.Cli -c Release -r "$rid" \
@@ -62,6 +69,11 @@ jobs:
               chmod +x "$output/$executable"
               tar -czf "dist/release/codehealth-$RELEASE_TAG-$rid.tar.gz" -C "$output" "$executable" LICENSE
             fi
+
+            # Keep only the archive, not another uncompressed executable and build tree.
+            rm -rf -- "$output"
+            clean_build_outputs
+            df -h .
           done
 
       - name: Smoke test packaged Linux x64 executable

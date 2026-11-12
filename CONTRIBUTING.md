@@ -144,6 +144,22 @@ dotnet format CodeHealth.slnx --verify-no-changes
 
 After native-loading changes, also publish using the README's standalone command and parse source with the published executable. The binding has a custom grammar loader; the analyzer consults the host's native search directories so single-file extraction works. Debug/test output alone does not verify that deployment path. Only report platforms actually tested.
 
+## Installer checks
+
+`install.sh` installs or updates published Linux/macOS binaries without invoking
+sudo. Keep its RID mapping and asset names aligned with the release workflow.
+Changes must preserve checksum verification before installation and atomic binary
+replacement. Offline tests mock release downloads and platform detection; they
+require Python 3, Bash, tar, and a SHA-256 utility:
+
+```sh
+bash -n install.sh
+python3 -B -m unittest discover -s tests -p test_install_script.py -v
+```
+
+These tests do not establish native macOS compatibility or test the live Forgejo
+release service. Test real installs against a published release separately.
+
 ## Release automation
 
 `.forgejo/workflows/release.yml` runs on pushed `v*` tags and validates the version
@@ -154,6 +170,16 @@ the runner host. This image supplies the action runtimes, shell, archive tools,
 and native dependencies; setup-dotnet installs the SDK pinned by `global.json`.
 The job needs network access to ghcr.io, data.forgejo.org, GitHub,
 code.forgejo.org, Microsoft's SDK downloads, and NuGet feeds.
+
+Publishing is sequential to limit peak disk usage. After tests, the workflow removes
+project `bin`/`obj` directories; after each RID is archived, it removes that RID's
+publish output and project build intermediates. Only compressed archives accumulate
+in `dist/release` for smoke testing and upload. Disk capacity and inode availability
+are logged before publishing, with capacity logged again after each RID. The runner
+still needs room for the SDK, NuGet cache, all release archives, and one active
+publish. If publishing reports `No space left on device`, check both free bytes and
+inodes on the runner's workspace/container storage, and reclaim unused runner data
+or increase its storage allocation.
 
 Uploads use the automatic `forgejo.token`, which must be allowed to write
 repository releases. No personal access token is required. Protect release tags
