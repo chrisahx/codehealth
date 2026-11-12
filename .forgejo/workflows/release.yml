@@ -85,7 +85,13 @@ jobs:
           tar -xzf "dist/release/codehealth-$RELEASE_TAG-linux-x64.tar.gz" -C "$smoke_dir"
           "$smoke_dir/codehealth" --version
           printf 'class Example { int Answer() => 42; }' | \
-            "$smoke_dir/codehealth" analyze --language csharp --format json > "$smoke_dir/result.json"
+            LD_DEBUG=libs "$smoke_dir/codehealth" analyze \
+              --language csharp --format json \
+              > "$smoke_dir/result.json" 2> "$smoke_dir/loader.log" || {
+                tail -n 150 "$smoke_dir/loader.log"
+                df -h .
+                exit 1
+              }
           jq -e '.schemaVersion == 2 and (.results | length == 1) and .results[0].analysis.hasErrors == false' "$smoke_dir/result.json"
 
       - name: Generate checksums
