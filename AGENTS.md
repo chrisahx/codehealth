@@ -31,7 +31,7 @@ src/
     Infrastructure/                     Composition root and argument bootstrap helpers
       DependencyInjection/              Microsoft DI adapter for Spectre
       Terminal/                         Terminal/stream abstraction and Spectre console setup
-    Properties/PublishProfiles/         Standalone single-file publishing profile
+    Properties/PublishProfiles/         Self-contained bundle publishing profile
 tests/
   CodeHealth.Analyzer.Tests/            Native grammars, parsing, diagnostics/positions, cancellation and DI
   CodeHealth.Cli.Tests/                 Unit tests and injected TestTerminal
@@ -79,7 +79,7 @@ dotnet publish src/CodeHealth.Cli -c Release -r linux-x64 \
 ./artifacts/linux-x64/codehealth --version
 ```
 
-The profile is self-contained and single-file, without trimming or Native AOT. Publish separately for each RID. Native libraries are extracted at startup and require a writable extraction location (`DOTNET_BUNDLE_EXTRACT_BASE_DIR` can configure it). This is not currently packaged as a .NET tool.
+The profile is self-contained with managed assemblies bundled, without trimming or Native AOT. Publish separately for each RID. Native Tree-sitter libraries are published beside the executable, not extracted at startup; keep the complete bundle together. Release archives include the executable, all native libraries, and LICENSE. The Linux/macOS installer validates and installs private bundles under `<install-dir>/.codehealth-bundles/`, atomically switching a `codehealth` symlink after runtime checks; failed updates preserve the existing installation and old bundles are retained for running processes. This is not currently packaged as a .NET tool.
 
 ## Architecture and boundaries
 

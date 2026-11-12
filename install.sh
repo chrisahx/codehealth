@@ -5,7 +5,8 @@ repository_url="${CODEHEALTH_REPOSITORY_URL:-https://git.hoejsager.com/chrisahx/
 install_dir="${CODEHEALTH_INSTALL_DIR:-${HOME:?HOME must be set}/.local/bin}"
 version=latest
 work_dir=
-staged_binary=
+staged_link=
+staged_bundle=
 
 usage() {
   printf '%s\n' \
@@ -24,7 +25,11 @@ fail() {
 }
 
 cleanup() {
-  if [[ -n "$staged_binary" ]]; then rm -f -- "$staged_binary"; fi
+  if [[ -n "$staged_link" ]]; then rm -rf -- "${staged_link%/*}"; fi
+  # A signal can arrive just after the command switch; never remove its live bundle.
+  if [[ -n "$staged_bundle" && ! "$install_dir/codehealth" -ef "$staged_bundle/codehealth" ]]; then
+    rm -rf -- "$staged_bundle"
+  fi
   if [[ -n "$work_dir" ]]; then rm -rf -- "$work_dir"; fi
 }
 trap cleanup EXIT
@@ -44,7 +49,7 @@ while (($#)); do
   esac
 done
 
-for tool in curl tar mktemp uname chmod mv mkdir cp; do
+for tool in curl tar mktemp uname chmod mv mkdir ln rm rmdir; do
   command -v "$tool" >/dev/null 2>&1 || fail "Required command not found: $tool"
 done
 if command -v sha256sum >/dev/null 2>&1; then
@@ -99,16 +104,57 @@ fi
 actual="${actual%% *}"
 [[ "$actual" == "$expected" ]] || fail 'Checksum mismatch; the existing installation has not been changed.'
 
-tar -xzf "$work_dir/$asset" -C "$work_dir" codehealth
-[[ -f "$work_dir/codehealth" && ! -L "$work_dir/codehealth" ]] || fail 'Archive does not contain a regular codehealth executable.'
+# Validate the flat bundle before extracting: no traversal, duplicate names,
+# directories, symlinks, hard links, or unexpected files are allowed.
+tar -tzf "$work_dir/$asset" > "$work_dir/members"
+tar -tvzf "$work_dir/$asset" > "$work_dir/details"
+seen=$'\n'
+while IFS= read -r member; do
+  case "$member" in
+    codehealth|LICENSE) ;;
+    *)
+      if [[ "$os" == linux ]]; then
+        [[ "$member" =~ ^libtree-sitter(-[a-z0-9-]+)?\.so$ ]] || fail "Unexpected archive entry: $member"
+      else
+        [[ "$member" =~ ^libtree-sitter(-[a-z0-9-]+)?\.dylib$ ]] || fail "Unexpected archive entry: $member"
+      fi
+      ;;
+  esac
+  [[ "$seen" != *$'\n'"$member"$'\n'* ]] || fail "Duplicate archive entry: $member"
+  seen+="$member"$'\n'
+done < "$work_dir/members"
+while IFS= read -r detail; do
+  [[ "$detail" == -* ]] || fail 'Archive must contain regular files only.'
+done < "$work_dir/details"
+extension=so
+if [[ "$os" == osx ]]; then extension=dylib; fi
+for required in codehealth LICENSE "libtree-sitter.$extension" "libtree-sitter-c-sharp.$extension"; do
+  [[ "$seen" == *$'\n'"$required"$'\n'* ]] || fail "Archive is missing $required."
+done
+
 mkdir -p -- "$install_dir"
+install_dir="$(cd -- "$install_dir" && pwd -P)"
 [[ ! -d "$install_dir/codehealth" ]] || fail "$install_dir/codehealth is a directory."
-# Stage on the destination filesystem, then atomically replace the old binary.
-staged_binary="$(mktemp "$install_dir/.codehealth.XXXXXX")"
-cp "$work_dir/codehealth" "$staged_binary"
-chmod 755 "$staged_binary"
-mv -f -- "$staged_binary" "$install_dir/codehealth"
-staged_binary=
+bundle_root="$install_dir/.codehealth-bundles"
+[[ ! -L "$bundle_root" ]] || fail "$bundle_root must not be a symlink."
+mkdir -p -- "$bundle_root"
+staged_bundle="$(mktemp -d "$bundle_root/$version-$os-$arch.XXXXXX")"
+tar -xzf "$work_dir/$asset" -C "$staged_bundle" --no-same-owner --no-same-permissions
+chmod 755 "$staged_bundle/codehealth"
+# Validate native loading before changing the existing command.
+"$staged_bundle/codehealth" --version > /dev/null
+printf 'class Example { int Answer() => 42; }' | \
+  "$staged_bundle/codehealth" analyze --language csharp --format json > /dev/null
+
+# Replace either an old single binary or an earlier bundle link atomically.
+# Keep prior bundles intact so running processes and failed updates remain safe.
+link_dir="$(mktemp -d "$install_dir/.codehealth-link.XXXXXX")"
+staged_link="$link_dir/codehealth"
+ln -s "$staged_bundle/codehealth" "$staged_link"
+mv -f -- "$staged_link" "$install_dir/codehealth"
+staged_bundle=
+rmdir "$link_dir"
+staged_link=
 printf 'Installed CodeHealth %s to %s/codehealth\n' "$version" "$install_dir"
 case ":${PATH:-}:" in
   *":$install_dir:"*) ;;

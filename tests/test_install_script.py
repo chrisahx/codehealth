@@ -11,6 +11,16 @@ import unittest
 
 
 INSTALLER = Path(__file__).resolve().parents[1] / "install.sh"
+PAYLOAD = b'''#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ "$1" == --version ]]; then echo 1.2.3; exit; fi
+if [[ -f libtree-sitter.so ]]; then extension=so; else extension=dylib; fi
+test -s "libtree-sitter.$extension"
+test -s "libtree-sitter-c-sharp.$extension"
+cat > /dev/null
+echo '{"schemaVersion":2,"results":[]}'
+'''
 
 
 class InstallScriptTests(unittest.TestCase):
@@ -57,13 +67,22 @@ else:
         tool.write_text(content)
         tool.chmod(0o755)
 
-    def make_release(self, rid="linux-x64", version="v1.2.3", payload=b"new executable\n"):
+    def make_release(self, rid="linux-x64", version="v1.2.3", payload=PAYLOAD,
+                     omit=(), extra=()):
         asset = f"codehealth-{version}-{rid}.tar.gz"
         archive = self.assets / asset
         with tarfile.open(archive, "w:gz") as tar:
-            entry = tarfile.TarInfo("codehealth")
-            entry.size = len(payload)
-            tar.addfile(entry, io.BytesIO(payload))
+            extension = "dylib" if rid.startswith("osx") else "so"
+            files = {"codehealth": payload, "LICENSE": b"license\n",
+                     f"libtree-sitter.{extension}": b"core\n",
+                     f"libtree-sitter-c-sharp.{extension}": b"grammar\n"}
+            for name, data in files.items():
+                if name not in omit:
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(data)
+                    tar.addfile(entry, io.BytesIO(data))
+            for entry in extra:
+                tar.addfile(entry, io.BytesIO(b""))
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         (self.assets / "SHA256SUMS").write_text(f"{digest}  {asset}\n")
 
@@ -79,16 +98,73 @@ else:
     def assert_installed(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)
         binary = self.destination / "codehealth"
-        self.assertEqual(binary.read_bytes(), b"new executable\n")
+        self.assertTrue(binary.is_symlink())
+        self.assertEqual(binary.read_bytes(), PAYLOAD)
+        self.assertTrue((binary.resolve().parent / "LICENSE").is_file())
+        self.assertTrue(list(binary.resolve().parent.glob("libtree-sitter.*")))
         self.assertEqual(binary.stat().st_mode & 0o777, 0o755)
         self.assertEqual(list(self.destination.glob(".codehealth.*")), [])
 
     def test_latest_install_and_update(self):
         self.make_release()
         self.assert_installed(self.run_installer())
-        (self.destination / "codehealth").write_text("old executable")
+        old_target = (self.destination / "codehealth").resolve()
         self.assert_installed(self.run_installer())
+        self.assertEqual(old_target.read_bytes(), PAYLOAD)
+        self.assertNotEqual((self.destination / "codehealth").resolve(), old_target)
         self.assertIn("/releases/latest", self.log.read_text())
+
+    def test_migrates_single_binary(self):
+        self.destination.mkdir()
+        (self.destination / "codehealth").write_text("old executable")
+        self.make_release()
+        self.assert_installed(self.run_installer())
+
+    def test_missing_libraries_preserve_installation(self):
+        self.make_release()
+        self.assert_installed(self.run_installer())
+        old_target = (self.destination / "codehealth").resolve()
+        for missing in ["libtree-sitter.so", "libtree-sitter-c-sharp.so", "codehealth", "LICENSE"]:
+            with self.subTest(missing=missing):
+                self.make_release(omit=(missing,))
+                self.assertNotEqual(self.run_installer().returncode, 0)
+                self.assertEqual((self.destination / "codehealth").resolve(), old_target)
+
+    def test_runtime_failure_preserves_bundle(self):
+        self.make_release()
+        self.assert_installed(self.run_installer())
+        old_target = (self.destination / "codehealth").resolve()
+        self.make_release(payload=b'#!/bin/sh\n[ "$1" = --version ]\n')
+        self.assertNotEqual(self.run_installer().returncode, 0)
+        self.assertEqual((self.destination / "codehealth").resolve(), old_target)
+        self.assertEqual(len(list((self.destination / ".codehealth-bundles").iterdir())), 1)
+
+    def test_failed_command_switch_preserves_bundle(self):
+        self.make_release()
+        self.assert_installed(self.run_installer())
+        old_target = (self.destination / "codehealth").resolve()
+        self.make_tool("mv", "#!/bin/sh\nexit 1\n")
+        self.assertNotEqual(self.run_installer().returncode, 0)
+        self.assertEqual((self.destination / "codehealth").resolve(), old_target)
+        self.assertEqual(len(list((self.destination / ".codehealth-bundles").iterdir())), 1)
+        self.assertEqual(list(self.destination.glob(".codehealth-link.*")), [])
+
+    def test_unsafe_archives_are_rejected(self):
+        for name, kind in [("../escaped", tarfile.REGTYPE),
+                           ("/absolute", tarfile.REGTYPE),
+                           ("codehealth", tarfile.REGTYPE),
+                           ("libtree-sitter-extra.so", tarfile.SYMTYPE),
+                           ("libtree-sitter-extra.so", tarfile.LNKTYPE),
+                           ("directory/", tarfile.DIRTYPE)]:
+            with self.subTest(name=name, kind=kind):
+                entry = tarfile.TarInfo(name)
+                entry.type = kind
+                if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
+                    entry.linkname = "codehealth"
+                self.make_release(extra=(entry,))
+                self.assertNotEqual(self.run_installer().returncode, 0)
+                self.assertFalse(self.destination.exists())
+                self.assertFalse((self.root / "escaped").exists())
 
     def test_supported_platforms(self):
         for system, architecture, rid in [

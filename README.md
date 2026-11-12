@@ -11,8 +11,9 @@ curl -fsSL https://git.hoejsager.com/chrisahx/code-health-analyzer/raw/branch/ma
 bash install.sh
 ```
 
-It installs the latest stable release to `~/.local/bin/codehealth`; rerun it to
-update. Linux and macOS on x64 and ARM64 are supported. Add `~/.local/bin` to
+It installs the latest stable release with a command at `~/.local/bin/codehealth`;
+rerun it to update. The command is a symlink to a complete, private bundle under
+`~/.local/bin/.codehealth-bundles/`. Linux and macOS on x64 and ARM64 are supported. Add `~/.local/bin` to
 your `PATH` if needed. No sudo or .NET installation is required.
 
 ```sh
@@ -22,7 +23,14 @@ bash install.sh --install-dir "$HOME/bin"   # Choose another writable directory.
 
 The installer requires Bash, curl, tar, and `sha256sum` (Linux) or `shasum`
 (macOS). It verifies the archive against the release's `SHA256SUMS` before
-replacing an existing installation. These checksums detect corruption, not a
+validating the new bundle with `--version` and C# analysis, then atomically
+replacing the command. Existing single-binary installations are migrated automatically.
+Failed updates leave the previous command intact. Older bundles are retained so
+running processes can keep using them; unused bundles may be removed manually
+from `.codehealth-bundles/` (never remove the bundle targeted by `codehealth`).
+With `--install-dir`, both the command and private bundle directory live under
+that directory. Releases must use the native-library bundle layout described below;
+older executable-only archives are rejected. These checksums detect corruption, not a
 compromised release server. A published release must exist before installation
 can succeed. Other platforms can download archives from the repository's releases.
 
@@ -265,7 +273,9 @@ Overall scoring and threshold-based failure exit codes are not part of this incr
 
 ## Standalone publishing
 
-The publish profile creates a self-contained single-file executable without trimming or Native AOT. Specify the runtime explicitly:
+The publish profile bundles managed assemblies and .NET into a self-contained
+executable, with native Tree-sitter libraries alongside it. No trimming or Native
+AOT is used. Specify the runtime explicitly:
 
 ```sh
 dotnet publish src/CodeHealth.Cli -c Release -r linux-x64 \
@@ -273,7 +283,14 @@ dotnet publish src/CodeHealth.Cli -c Release -r linux-x64 \
 ./artifacts/linux-x64/codehealth --version
 ```
 
-Use another supported RID, such as `linux-arm64`, `win-x64`, or `osx-arm64`, for other targets. Each target needs its own published executable; this is not a .NET tool package. Native runtime libraries are bundled and extracted by .NET at startup, which requires a writable extraction location (configurable with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`). Debug symbols from referenced projects may also appear in the publish directory and are not required to run the executable.
+Use another supported RID, such as `linux-arm64`, `win-x64`, or `osx-arm64`, for
+other targets. Each target needs its own bundle; this is not a .NET tool package.
+Keep the executable and all published native libraries together in the same
+directory (`libtree-sitter*.so` on Linux, `libtree-sitter*.dylib` on macOS,
+`tree-sitter*.dll` on Windows). They come from the NuGet dependencies; users do
+not install Tree-sitter separately. Native libraries are not extracted at startup.
+Debug symbols from referenced projects may also appear in the publish directory
+and are not required to run the executable.
 
 ### Forgejo releases
 
@@ -282,15 +299,17 @@ Push a version tag such as `v1.2.3` (or `v1.2.3-rc.1` for a prerelease) to run
 then creates a Forgejo release with standalone CLI archives for Linux, Windows,
 and macOS on x64 and ARM64, plus `SHA256SUMS`. Windows assets use `.zip`; Linux
 and macOS assets use `.tar.gz` and preserve the executable bit. Each archive
-contains the executable and license; no .NET installation is required.
+contains the executable, native libraries, and license; no .NET installation is
+required. For manual installation, extract and keep the complete bundle together,
+then add its directory to PATH rather than copying just the executable.
 
 ```sh
 git tag v1.2.3
 git push origin v1.2.3
 ```
 
-The workflow smoke-tests the packaged Linux x64 executable, including native C#
-parsing. Other targets are cross-published, not executed on the release runner.
+The workflow smoke-tests both the extracted Linux x64 bundle and an installer-created
+command, including native C# and Python parsing without library-path overrides. Other targets are cross-published, not executed on the release runner.
 See [release runner setup](CONTRIBUTING.md#release-automation) for prerequisites.
 
 ## Structure and tests

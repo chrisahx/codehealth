@@ -9,7 +9,7 @@ jobs:
   release:
     runs-on: docker
     container:
-      image: ghcr.io/catthehacker/ubuntu:act-latest
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
@@ -62,12 +62,21 @@ jobs:
               executable=codehealth.exe
             fi
             test -s "$output/$executable"
+            case "$rid" in
+              linux-*) native=("$output"/libtree-sitter*.so); core=libtree-sitter.so; grammar=libtree-sitter-c-sharp.so ;;
+              osx-*) native=("$output"/libtree-sitter*.dylib); core=libtree-sitter.dylib; grammar=libtree-sitter-c-sharp.dylib ;;
+              win-*) native=("$output"/tree-sitter*.dll); core=tree-sitter.dll; grammar=tree-sitter-c-sharp.dll ;;
+            esac
+            test -s "$output/$core"
+            test -s "$output/$grammar"
+            for library in "${native[@]}"; do test -s "$library"; done
             cp LICENSE "$output/LICENSE"
             if [[ "$rid" == win-* ]]; then
-              (cd "$output" && zip -j "$OLDPWD/dist/release/codehealth-$RELEASE_TAG-$rid.zip" "$executable" LICENSE)
+              (cd "$output" && zip -j "$OLDPWD/dist/release/codehealth-$RELEASE_TAG-$rid.zip" "$executable" LICENSE tree-sitter*.dll)
             else
               chmod +x "$output/$executable"
-              tar -czf "dist/release/codehealth-$RELEASE_TAG-$rid.tar.gz" -C "$output" "$executable" LICENSE
+              native_names=("${native[@]##*/}")
+              tar -czf "dist/release/codehealth-$RELEASE_TAG-$rid.tar.gz" -C "$output" "$executable" LICENSE "${native_names[@]}"
             fi
 
             # Keep only the archive, not another uncompressed executable and build tree.
@@ -83,16 +92,44 @@ jobs:
           smoke_dir="$(mktemp -d)"
           trap 'rm -rf "$smoke_dir"' EXIT
           tar -xzf "dist/release/codehealth-$RELEASE_TAG-linux-x64.tar.gz" -C "$smoke_dir"
+          unset LD_LIBRARY_PATH LD_PRELOAD DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          mkdir "$smoke_dir/work"
+          cd "$smoke_dir/work"
           "$smoke_dir/codehealth" --version
-          printf 'class Example { int Answer() => 42; }' | \
-            LD_DEBUG=libs "$smoke_dir/codehealth" analyze \
-              --language csharp --format json \
-              > "$smoke_dir/result.json" 2> "$smoke_dir/loader.log" || {
-                tail -n 150 "$smoke_dir/loader.log"
-                df -h .
-                exit 1
-              }
-          jq -e '.schemaVersion == 2 and (.results | length == 1) and .results[0].analysis.hasErrors == false' "$smoke_dir/result.json"
+          for language in csharp python; do
+            source='class Example { int Answer() => 42; }'
+            if [[ "$language" == python ]]; then source='print("hello")'; fi
+            printf '%s' "$source" | "$smoke_dir/codehealth" analyze --language "$language" --format json > result.json
+            jq -e '.schemaVersion == 2 and (.results | length == 1) and .results[0].analysis.hasErrors == false' result.json
+          done
+
+      - name: Check installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n install.sh
+          python3 -B -m unittest discover -s tests -p test_install_script.py -v
+          # Serve the actual release archive through a local curl adapter, then
+          # exercise the installed symlink as a user would, outside the checkout.
+          smoke_dir="$(mktemp -d)"
+          trap 'rm -rf "$smoke_dir"' EXIT
+          mkdir "$smoke_dir/tools"
+          export RELEASE_ASSETS="$PWD/dist/release"
+          (cd "$RELEASE_ASSETS" && sha256sum *.tar.gz *.zip > SHA256SUMS)
+          printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+            'for arg in "$@"; do if [[ "$arg" == https://* ]]; then asset="${arg##*/}"; fi; done' \
+            'while (($#)); do if [[ "$1" == --output ]]; then cp "$RELEASE_ASSETS/$asset" "$2"; exit; fi; shift; done' \
+            'exit 1' > "$smoke_dir/tools/curl"
+          chmod +x "$smoke_dir/tools/curl"
+          unset LD_LIBRARY_PATH LD_PRELOAD DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          PATH="$smoke_dir/tools:$PATH" bash install.sh --version "$RELEASE_TAG" --install-dir "$smoke_dir/bin"
+          cd "$smoke_dir"
+          for language in csharp python; do
+            source='class Example { int Answer() => 42; }'
+            if [[ "$language" == python ]]; then source='print("hello")'; fi
+            printf '%s' "$source" | ./bin/codehealth analyze --language "$language" --format json > result.json
+            jq -e '.schemaVersion == 2 and (.results | length == 1) and .results[0].analysis.hasErrors == false' result.json
+          done
 
       - name: Generate checksums
         shell: bash

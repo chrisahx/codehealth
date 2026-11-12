@@ -142,14 +142,26 @@ dotnet test tests/CodeHealth.Cli.Tests --collect:"XPlat Code Coverage"
 dotnet format CodeHealth.slnx --verify-no-changes
 ```
 
-After native-loading changes, also publish using the README's standalone command and parse source with the published executable. The binding has a custom grammar loader; the analyzer consults the host's native search directories so single-file extraction works. Debug/test output alone does not verify that deployment path. Only report platforms actually tested.
+After native-loading changes, also publish using the README's standalone command
+and parse source with the published bundle. Keep native libraries beside the
+executable: the binding's custom core-library loader does not reliably search
+.NET's single-file extraction directory. The analyzer's host-native-search-path
+support remains available to library consumers. Test the extracted archive and
+installed command from an unrelated working directory without library-path
+overrides. Debug/test output alone does not verify deployment. Only report
+platforms actually tested.
 
 ## Installer checks
 
 `install.sh` installs or updates published Linux/macOS binaries without invoking
 sudo. Keep its RID mapping and asset names aligned with the release workflow.
-Changes must preserve checksum verification before installation and atomic binary
-replacement. Offline tests mock release downloads and platform detection; they
+Changes must preserve checksum verification before extraction, strict flat-archive
+validation (regular files only, no traversal or duplicate entries), runtime
+validation, and atomic command replacement. Install complete immutable bundles
+under `<install-dir>/.codehealth-bundles/` and switch `<install-dir>/codehealth`
+with a symlink rename; support migration from a regular executable. Retain old
+bundles so running processes remain safe, and remove failed staged bundles.
+The installer accepts native-library bundles, not older executable-only archives. Offline tests mock release downloads and platform detection; they
 require Python 3, Bash, tar, and a SHA-256 utility:
 
 ```sh
@@ -165,15 +177,19 @@ release service. Test real installs against a published release separately.
 `.forgejo/workflows/release.yml` runs on pushed `v*` tags and validates the version
 before building. Enable Forgejo Actions and use an x64 Linux runner with the
 `docker` label and Docker available to launch job containers. The job runs inside
-`ghcr.io/catthehacker/ubuntu:act-latest`, rather than relying on tools installed on
+`ghcr.io/catthehacker/ubuntu:act-24.04`, rather than relying on tools installed on
 the runner host. This image supplies the action runtimes, shell, archive tools,
-and native dependencies; setup-dotnet installs the SDK pinned by `global.json`.
+and native dependencies (including ICU); setup-dotnet installs the SDK pinned by
+`global.json`. Keep the Ubuntu version explicit: moving `act-latest` images can
+change or omit required native dependencies.
 The job needs network access to ghcr.io, data.forgejo.org, GitHub,
 code.forgejo.org, Microsoft's SDK downloads, and NuGet feeds.
 
 Publishing is sequential to limit peak disk usage. After tests, the workflow removes
 project `bin`/`obj` directories; after each RID is archived, it removes that RID's
-publish output and project build intermediates. Only compressed archives accumulate
+publish output and project build intermediates. Archives include the executable,
+all published Tree-sitter native libraries, and LICENSE (not debug symbols).
+Only compressed archives accumulate
 in `dist/release` for smoke testing and upload. Disk capacity and inode availability
 are logged before publishing, with capacity logged again after each RID. The runner
 still needs room for the SDK, NuGet cache, all release archives, and one active
@@ -185,7 +201,8 @@ Uploads use the automatic `forgejo.token`, which must be allowed to write
 repository releases. No personal access token is required. Protect release tags
 and restrict who can push them: tagged code runs with this token. The upload step
 runs only after Release tests, all six RID publishes, the packaged Linux x64
-native-parsing smoke test, and checksum generation succeed. Tags with a prerelease
+C#/Python parsing checks for the extracted bundle and installer-created command,
+offline installer tests, and checksum generation succeed. Tags with a prerelease
 suffix create prereleases. Existing releases are not overwritten automatically;
 use a new version tag for a new release.
 
@@ -193,5 +210,9 @@ Only the Linux x64 executable is run by this workflow. Cross-publishing does not
 establish native runtime compatibility for ARM64, Windows, or macOS; validate on
 those systems before claiming they have been tested. When changing dependencies
 or the target RID list, confirm that TreeSitter.DotNet supplies corresponding
-native runtime assets. Keep the standalone publish profile self-contained and
-single-file, without trimming or Native AOT.
+native runtime assets. Keep the standalone publish profile self-contained with
+managed assemblies bundled and native libraries external
+(`IncludeNativeLibrariesForSelfExtract=false`), without trimming or Native AOT.
+Do not work around native loading with LD_LIBRARY_PATH or system-installed
+Tree-sitter. Linux x64 checks run inside the job container; cross-published
+platforms still require native runtime validation.
