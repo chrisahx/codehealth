@@ -54,7 +54,7 @@ url = next(arg for arg in args if arg.startswith('https://'))
 with open(os.environ['TEST_REQUESTS'], 'a') as log:
     log.write(url + '\\n')
 if url.endswith('/releases/latest'):
-    print('https://example.invalid/owner/repo/releases/tag/v1.2.3', end='')
+    print(url.rsplit('/', 1)[0] + '/tag/v1.2.3', end='')
 else:
     source = pathlib.Path(os.environ['TEST_ASSETS']) / url.rsplit('/', 1)[1]
     if not source.exists():
@@ -105,14 +105,30 @@ else:
         self.assertEqual(binary.stat().st_mode & 0o777, 0o755)
         self.assertEqual(list(self.destination.glob(".codehealth.*")), [])
 
-    def test_latest_install_and_update(self):
+    def test_latest_install_and_update_from_github(self):
+        del self.env["CODEHEALTH_REPOSITORY_URL"]
         self.make_release()
         self.assert_installed(self.run_installer())
         old_target = (self.destination / "codehealth").resolve()
         self.assert_installed(self.run_installer())
         self.assertEqual(old_target.read_bytes(), PAYLOAD)
         self.assertNotEqual((self.destination / "codehealth").resolve(), old_target)
-        self.assertIn("/releases/latest", self.log.read_text())
+        releases = "https://github.com/chrisahx/codehealth/releases"
+        self.assertEqual(self.log.read_text().splitlines(), [
+            f"{releases}/latest",
+            f"{releases}/download/v1.2.3/codehealth-v1.2.3-linux-x64.tar.gz",
+            f"{releases}/download/v1.2.3/SHA256SUMS",
+        ] * 2)
+
+    def test_pinned_prerelease_uses_repository_override(self):
+        self.env["CODEHEALTH_REPOSITORY_URL"] += "/"
+        self.make_release(version="v2.0.0-rc.1")
+        self.assert_installed(self.run_installer("--version", "v2.0.0-rc.1"))
+        download = "https://example.invalid/owner/repo/releases/download/v2.0.0-rc.1"
+        self.assertEqual(self.log.read_text().splitlines(), [
+            f"{download}/codehealth-v2.0.0-rc.1-linux-x64.tar.gz",
+            f"{download}/SHA256SUMS",
+        ])
 
     def test_migrates_single_binary(self):
         self.destination.mkdir()

@@ -7,7 +7,7 @@ An agent-friendly code health analyzer. `analyze` inspects source syntax using a
 Download and inspect the installer, then run it with Bash:
 
 ```sh
-curl -fsSL https://git.hoejsager.com/chrisahx/code-health-analyzer/raw/branch/main/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/chrisahx/codehealth/main/install.sh -o install.sh
 bash install.sh
 ```
 
@@ -32,7 +32,8 @@ With `--install-dir`, both the command and private bundle directory live under
 that directory. Releases must use the native-library bundle layout described below;
 older executable-only archives are rejected. These checksums detect corruption, not a
 compromised release server. A published release must exist before installation
-can succeed. Other platforms can download archives from the repository's releases.
+can succeed; if only prereleases are available, specify a tag with `--version`.
+Other platforms can download archives from [GitHub Releases](https://github.com/chrisahx/codehealth/releases).
 
 ## Requirements and development
 
@@ -292,11 +293,11 @@ not install Tree-sitter separately. Native libraries are not extracted at startu
 Debug symbols from referenced projects may also appear in the publish directory
 and are not required to run the executable.
 
-### Forgejo releases
+### GitHub releases
 
 Push a version tag such as `v1.2.3` (or `v1.2.3-rc.1` for a prerelease) to run
-[the release workflow](.forgejo/workflows/release.yml). It tests the solution,
-then creates a Forgejo release with standalone CLI archives for Linux, Windows,
+[the release workflow](.github/workflows/release.yml). It tests the solution,
+then creates a GitHub release with standalone CLI archives for Linux, Windows,
 and macOS on x64 and ARM64, plus `SHA256SUMS`. Windows assets use `.zip`; Linux
 and macOS assets use `.tar.gz` and preserve the executable bit. Each archive
 contains the executable, native libraries, and license; no .NET installation is

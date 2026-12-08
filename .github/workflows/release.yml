@@ -7,19 +7,21 @@ on:
 
 jobs:
   release:
-    runs-on: docker
-    container:
-      image: ghcr.io/catthehacker/ubuntu:act-24.04
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
-      RELEASE_TAG: ${{ forgejo.ref_name }}
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - name: Check out source
-        uses: https://data.forgejo.org/actions/checkout@v7
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Install pinned .NET SDK
-        uses: https://github.com/actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
 
@@ -138,13 +140,15 @@ jobs:
           cd dist/release
           sha256sum *.tar.gz *.zip > SHA256SUMS
 
-      - name: Upload release assets
-        uses: https://code.forgejo.org/actions/forgejo-release@98265452477dafb3f0f27ba9c462c90b18cb44fd # v2.13.4
-        with:
-          direction: upload
-          url: ${{ forgejo.server_url }}
-          repo: ${{ forgejo.repository }}
-          tag: ${{ forgejo.ref_name }}
-          token: ${{ forgejo.token }}
-          release-dir: dist/release
-          prerelease: ${{ contains(forgejo.ref_name, '-') }}
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          flags=(--verify-tag --generate-notes)
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$RELEASE_TAG" dist/release/*.tar.gz dist/release/*.zip dist/release/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" "${flags[@]}"

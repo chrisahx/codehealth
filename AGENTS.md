@@ -40,7 +40,7 @@ tests/
   Examples/FuzzySearch_Example.cs       Standalone example source; not a solution project or analyzer
 ```
 
-`bin/`, `obj/`, `artifacts/`, and `TestResults/` are generated/ignored output, not implementation sources. `.forgejo/workflows/release.yml` tests and publishes standalone release archives on version-tag pushes; see CONTRIBUTING.md for runner setup. There is no separate build script; use the .NET commands below.
+`bin/`, `obj/`, `artifacts/`, and `TestResults/` are generated/ignored output, not implementation sources. `.github/workflows/release.yml` tests and publishes standalone release archives on version-tag pushes; see CONTRIBUTING.md for runner setup. There is no separate build script; use the .NET commands below.
 
 ## Build, run, and validate
 

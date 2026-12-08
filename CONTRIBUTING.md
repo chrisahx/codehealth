@@ -169,21 +169,17 @@ bash -n install.sh
 python3 -B -m unittest discover -s tests -p test_install_script.py -v
 ```
 
-These tests do not establish native macOS compatibility or test the live Forgejo
+These tests do not establish native macOS compatibility or test the live GitHub
 release service. Test real installs against a published release separately.
 
 ## Release automation
 
-`.forgejo/workflows/release.yml` runs on pushed `v*` tags and validates the version
-before building. Enable Forgejo Actions and use an x64 Linux runner with the
-`docker` label and Docker available to launch job containers. The job runs inside
-`ghcr.io/catthehacker/ubuntu:act-24.04`, rather than relying on tools installed on
-the runner host. This image supplies the action runtimes, shell, archive tools,
-and native dependencies (including ICU); setup-dotnet installs the SDK pinned by
-`global.json`. Keep the Ubuntu version explicit: moving `act-latest` images can
-change or omit required native dependencies.
-The job needs network access to ghcr.io, data.forgejo.org, GitHub,
-code.forgejo.org, Microsoft's SDK downloads, and NuGet feeds.
+`.github/workflows/release.yml` runs on pushed `v*` tags and validates the version
+before building. Enable GitHub Actions for the repository. The job uses GitHub's
+x64 `ubuntu-24.04` hosted runner, which supplies the shell, archive tools, `jq`,
+Python, the GitHub CLI, and native dependencies (including ICU). `setup-dotnet`
+installs the SDK pinned by `global.json`. Keep the Ubuntu version explicit so
+an image upgrade does not silently change the available native dependencies.
 
 Publishing is sequential to limit peak disk usage. After tests, the workflow removes
 project `bin`/`obj` directories; after each RID is archived, it removes that RID's
@@ -194,17 +190,17 @@ in `dist/release` for smoke testing and upload. Disk capacity and inode availabi
 are logged before publishing, with capacity logged again after each RID. The runner
 still needs room for the SDK, NuGet cache, all release archives, and one active
 publish. If publishing reports `No space left on device`, check both free bytes and
-inodes on the runner's workspace/container storage, and reclaim unused runner data
-or increase its storage allocation.
+inodes on the runner's workspace.
 
-Uploads use the automatic `forgejo.token`, which must be allowed to write
-repository releases. No personal access token is required. Protect release tags
-and restrict who can push them: tagged code runs with this token. The upload step
-runs only after Release tests, all six RID publishes, the packaged Linux x64
-C#/Python parsing checks for the extracted bundle and installer-created command,
-offline installer tests, and checksum generation succeed. Tags with a prerelease
-suffix create prereleases. Existing releases are not overwritten automatically;
-use a new version tag for a new release.
+The workflow uses `gh release create` with the automatic GitHub Actions token and
+job-level `contents: write` permission. No personal access token is required.
+Protect release tags and restrict who can push them: tagged code runs with this
+permission. Publishing runs only after Release tests, all six RID publishes, the
+packaged Linux x64 C#/Python parsing checks for the extracted bundle and
+installer-created command, offline installer tests, and checksum generation
+succeed. Tags with a prerelease suffix create prereleases and are not marked as
+latest. The workflow does not overwrite existing releases; use a new version tag
+for a new release.
 
 Only the Linux x64 executable is run by this workflow. Cross-publishing does not
 establish native runtime compatibility for ARM64, Windows, or macOS; validate on

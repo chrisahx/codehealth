@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repository_url="${CODEHEALTH_REPOSITORY_URL:-https://git.hoejsager.com/chrisahx/code-health-analyzer}"
+repository_url="${CODEHEALTH_REPOSITORY_URL:-https://github.com/chrisahx/codehealth}"
 install_dir="${CODEHEALTH_INSTALL_DIR:-${HOME:?HOME must be set}/.local/bin}"
 version=latest
 work_dir=
@@ -73,7 +73,7 @@ esac
 
 repository_url="${repository_url%/}"
 if [[ "$version" == latest ]]; then
-  # Forgejo redirects this route to the latest stable release's tagged page.
+  # GitHub redirects this route to the latest stable release's tagged page.
   release_url="$(curl --fail --silent --show-error --location \
     --output /dev/null --write-out '%{url_effective}' "$repository_url/releases/latest")"
   version="${release_url##*/}"
